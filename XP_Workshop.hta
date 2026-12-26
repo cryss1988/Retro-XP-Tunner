@@ -39,7 +39,7 @@ table { font-size: 12px; }
 </style>
 <script language="JScript">
 // XP Workshop. Plain JScript for Windows XP (Internet Explorer 6 or later).
-var VERSION = "2.6";
+var VERSION = "2.7";
 var shell = new ActiveXObject("WScript.Shell");
 var fso = new ActiveXObject("Scripting.FileSystemObject");
 var CV = "Software\\Microsoft\\Windows\\CurrentVersion\\";
@@ -491,8 +491,49 @@ function readTimeline() {
     while (!f.AtEndOfStream) { x = f.ReadLine().split("\t"); if (x.length === 2) { note("mine", Number(x[0]), x[1]); } }
     f.Close();
   });
+  hideCleared();
   timeline.sort(function (a, b) { return b.t - a.t; });
   return failed;
+}
+// "Clear the list" remembers when you pressed it and hides anything older. Windows' own logs are never touched.
+var clearedAt = 0, clearedNames = [];
+function clearedPath() { return dataDir() + "\\cleared.txt"; }
+function dayStart(ms) { var d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); }
+function hideCleared() {
+  var f, seen = {}, keep = [], i, x, today;
+  clearedAt = 0; clearedNames = [];
+  try {
+    if (!fso.FileExists(clearedPath())) { return; }
+    f = fso.OpenTextFile(clearedPath(), 1, false, -1);
+    if (!f.AtEndOfStream) { clearedAt = Number(f.ReadLine()) || 0; }
+    while (!f.AtEndOfStream) { x = f.ReadLine(); clearedNames.push(x); seen["s" + x] = true; }
+    f.Close();
+  } catch (e) { return; }
+  today = dayStart(clearedAt);
+  for (i = 0; i < timeline.length; i++) {
+    x = timeline[i];
+    // Some entries have a date but no time, so the ones already listed that day are remembered by name.
+    if (x.day ? x.t > today || (x.t === today && !seen["s" + oneLine(x.text)]) : x.t > clearedAt) { keep.push(x); }
+  }
+  timeline = keep;
+}
+function oneLine(t) { return String(t).replace(/\s+/g, " "); }
+function clearTimeline() {
+  var f, now = new Date().getTime(), i, x;
+  if (!confirm("Clear this list?\n\nThis deletes XP Workshop's own log and hides everything older. Windows' own logs, your Undo list and the Crashes screen stay as they are.")) { return; }
+  try {
+    f = fso.OpenTextFile(clearedPath(), 2, true, -1);
+    f.WriteLine(now);
+    if (dayStart(clearedAt) === dayStart(now)) { for (i = 0; i < clearedNames.length; i++) { f.WriteLine(clearedNames[i]); } }
+    for (i = 0; i < timeline.length; i++) { x = timeline[i]; if (x.day && x.t === dayStart(now)) { f.WriteLine(oneLine(x.text)); } }
+    f.Close();
+    if (fso.FileExists(dataDir() + "\\changes.txt")) { fso.DeleteFile(dataDir() + "\\changes.txt"); }
+  } catch (e) { alert("Could not clear it: " + e.message); }
+  showTimeline();
+}
+function uncleared() {
+  try { if (fso.FileExists(clearedPath())) { fso.DeleteFile(clearedPath()); } } catch (e) { alert("Could not do that: " + e.message); }
+  showTimeline();
 }
 function readDriverLog() {
   var p = env("%SystemRoot%") + "\\setupapi.log", f, line, t = 0, m, size, seen = {}, k;
@@ -535,7 +576,9 @@ function timeRow(x, id) { return line([when(x.t, x.day), tag(KINDS[x.kind][1], K
 function drawTimeline(failed) {
   var h = "<h2>What changed?</h2><p>Crashes next to everything that was installed or changed. Some old installers leave no date, so they may be missing.</p>", i, x, crash = null, sus = "", n = 0;
   h += choices("Period:", [[7, "7 days", 84], [30, "30 days", 84], [90, "90 days", 84], [365, "1 year", 84]], DAYS, "setDays") +
-    choices("Show:", [["all", "Everything", 84], ["crash", "Crashes", 84], ["change", "Changes", 84]], timeFilter, "setKind") + "<br>";
+    choices("Show:", [["all", "Everything", 84], ["crash", "Crashes", 84], ["change", "Changes", 84]], timeFilter, "setKind") +
+    buttons(clearedAt ? [btn("Clear the list", "clearTimeline()", 173), btn("Show older entries again", "uncleared()", 173)] : [btn("Clear the list", "clearTimeline()", 173)], "") +
+    (clearedAt ? "<p class='dim'>Cleared on " + when(clearedAt) + ". Only newer entries are shown.</p>" : "<br>");
   for (i = 0; i < timeline.length; i++) { if (timeline[i].kind === "crash") { crash = timeline[i]; break; } }
   if (crash) {
     for (i = 0; i < timeline.length; i++) {
@@ -553,7 +596,7 @@ function drawTimeline(failed) {
     n++;
   }
   h += "</table>";
-  if (!n) { h += "<p>Nothing recorded in this period.</p>"; }
+  if (!n) { h += "<p>" + (clearedAt ? "Nothing new since you cleared the list." : "Nothing recorded in this period.") + "</p>"; }
   $("page").innerHTML = h;
   status(failed.length ? "Could not read: " + failed.join(", ") + "." : n + " entries.");
 }
