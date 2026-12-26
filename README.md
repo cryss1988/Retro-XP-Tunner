@@ -6,7 +6,7 @@ XP Workshop is a single-file health, tweaking and repair tool for Windows XP SP3
 
 ## Download and run
 
-1. Get `XP_Workshop.zip` or `XP_Workshop.hta` from [Releases](https://github.com/cryss1988/Retro-XP-Tunner/releases).
+1. Download [XP_Workshop.zip](https://github.com/cryss1988/Retro-XP-Tunner/raw/main/XP_Workshop.zip).
 2. Unzip it into its own folder, for example `C:\XP Workshop`.
 3. Double-click `XP_Workshop.hta`. Use an administrator account, because most changes need one.
 
