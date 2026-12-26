@@ -39,7 +39,7 @@ table { font-size: 12px; }
 </style>
 <script language="JScript">
 // XP Workshop. Plain JScript for Windows XP (Internet Explorer 6 or later).
-var VERSION = "2.4";
+var VERSION = "2.5";
 var shell = new ActiveXObject("WScript.Shell");
 var fso = new ActiveXObject("Scripting.FileSystemObject");
 var CV = "Software\\Microsoft\\Windows\\CurrentVersion\\";
@@ -955,7 +955,7 @@ var CARE = {
   lanmanworkstation: "Opens files on other PCs. Some logons need it.", schedule: "Scheduled tasks.", shellhwdetection: "Notices discs and USB sticks.", stisvc: "Scanners and cameras.", msiserver: "Installs programs. Leave on Manual.",
   policyagent: "Network encryption, used by some VPNs.", w32time: "Keeps the clock right.", seclogon: "Run programs as another user."
 };
-var services = [], svcFilter = "safe", svcText = "";
+var services = [], svcFilter = "safe", svcStart = "any";
 function showServices() { busy("Listing services.", function () { loadServices(); drawServices(); }); }
 function loadServices() {
   var a = wmi("SELECT * FROM Win32_Service"), i, k;
@@ -966,22 +966,26 @@ function loadServices() {
   }
   services.sort(function (x, y) { return x.title.toLowerCase() < y.title.toLowerCase() ? -1 : 1; });
 }
-function setSvcFilter(f) { svcFilter = f; drawServices(); }
+function setSvcFilter(f) { svcFilter = f; $("page").scrollTop = 0; drawServices(); }
+// Picking a start setting shows every service with it. The first row can then narrow that down.
+function setSvcStart(m) { svcStart = m; if (m !== "any") { svcFilter = "all"; } $("page").scrollTop = 0; drawServices(); }
 function drawServices() {
   var h = "<h2>Services</h2><p>Helpers that run in the background. If you do not know one, leave it. Manual means it starts only when something asks for it.</p>" +
-    choices("Show:", [["safe", "Usually safe to turn off", 160], ["running", "Running", 90], ["all", "All", 90]], svcFilter, "setSvcFilter") + "<br>" +
-    grid([74, 0, 68, 68, 68, 84], ["State", "Service", "Auto", "Manual", "Disabled", "Right now"]), i, j, s, c, modes = ["Auto", "Manual", "Disabled"];
+    choices("Show:", [["safe", "Usually safe to turn off", 160], ["running", "Running", 90], ["all", "All", 90]], svcFilter, "setSvcFilter") +
+    choices("Starts:", [["any", "Any", 77], ["Auto", "Auto", 77], ["Manual", "Manual", 90], ["Disabled", "Disabled", 90]], svcStart, "setSvcStart") + "<br>" +
+    grid([74, 0, 68, 68, 68, 84], ["State", "Service", "Auto", "Manual", "Disabled", "Right now"]), i, j, s, c, modes = ["Auto", "Manual", "Disabled"], shown = 0;
   for (i = 0; i < services.length; i++) {
     s = services[i];
-    if ((svcFilter === "safe" && s.group !== "safe") || (svcFilter === "running" && s.state !== "Running")) { continue; }
+    if ((svcFilter === "safe" && s.group !== "safe") || (svcFilter === "running" && s.state !== "Running") || (svcStart !== "any" && s.mode !== svcStart)) { continue; }
+    shown++;
     c = [s.state === "Running" ? tag("ok", "RUNNING") : tag("info", "STOPPED"),
       "<b>" + esc(s.title) + "</b><br><span class='dim'>" + esc(s.name) + "</span>" + (s.group === "safe" && svcFilter !== "safe" ? " " + tag("ok", "Usually safe to turn off") : s.group === "locked" ? " " + tag("bad", "Locked: needed") : "") + "<br>" + esc(s.about)];
     for (j = 0; j < modes.length; j++) { c.push(s.mode === modes[j] ? cur(modes[j], 62) : s.group === "locked" ? "&nbsp;" : btn(modes[j], "setService(" + i + ",\"" + modes[j] + "\")", 62)); }
     c.push(s.group === "locked" ? "&nbsp;" : s.state === "Running" ? btn("Stop now", "runService(" + i + ",false)", 76) : s.mode !== "Disabled" ? btn("Start now", "runService(" + i + ",true)", 76) : "&nbsp;");
     h += line(c, "svc" + i);
   }
-  $("page").innerHTML = h + "</table>";
-  status("");
+  $("page").innerHTML = h + "</table>" + (shown ? "" : "<p>No services match both filters.</p>");
+  status(shown + (shown === 1 ? " service" : " services") + " shown.");
 }
 function needsMe(name) {
   var out = [], a, i;
@@ -1154,7 +1158,7 @@ function itemFinder(which, field, value, prefix) {
 }
 function openHit(i) {
   var x = hits[i], tries = 0, mine;
-  svcFilter = x.screen === "Services" ? "all" : svcFilter;
+  if (x.screen === "Services") { svcFilter = "all"; svcStart = "any"; }
   procFilter = x.screen === "Processes" ? "all" : procFilter;
   timeFilter = x.screen === "What changed?" ? "all" : timeFilter;
   lastQuery = "";
