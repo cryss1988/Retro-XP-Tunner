@@ -1,0 +1,1567 @@
+<html>
+<head>
+<title>XP Workshop</title>
+<HTA:APPLICATION ID="app" APPLICATIONNAME="XPWorkshop" SINGLEINSTANCE="yes" MAXIMIZEBUTTON="yes" SCROLL="no" />
+<style>
+body { overflow: hidden; font-family: Tahoma, sans-serif; font-size: 12px; background: #ece9d8; margin: 0; color: #000; }
+#top { background: #245edb; color: #fff; padding: 10px 14px; font-size: 18px; font-weight: bold; }
+#tabs { padding: 8px 14px 0 14px; }
+#page { background: #fff; border: 1px solid #919b9c; margin: 6px 14px 0 14px; padding: 12px; overflow: auto; }
+#title { color: #fff; font-size: 18px; font-weight: bold; }
+#seek { color: #fff; font-size: 12px; font-weight: normal; }
+.hit { background: #fff3b0; }
+#bar { padding: 4px 14px 0 14px; }
+#status { margin: 4px 14px 0 14px; color: #444; }
+button { font-family: Tahoma, sans-serif; font-size: 12px; margin: 2px 4px 2px 0; padding: 2px 8px; }
+h2 { font-size: 14px; color: #003399; margin: 14px 0 6px 0; }
+.row { padding: 5px 0; border-bottom: 1px solid #e4e4e4; }
+.why { color: #555; margin-left: 24px; }
+.bad { color: #b00000; font-weight: bold; }
+.warn { color: #a05a00; font-weight: bold; }
+.ok { color: #207020; font-weight: bold; }
+.dim { color: #777; }
+.head td { background: #ece9d8; font-weight: bold; }
+.line td { border-bottom: 1px solid #e4e4e4; }
+table { font-size: 12px; }
+.box { border: 1px solid #d8b04c; background: #fffbe6; padding: 8px; margin: 8px 0; }
+.info { color: #003399; font-weight: bold; }
+</style>
+<script language="JScript">
+// XP Workshop. Plain JScript for Windows XP (Internet Explorer 6 or later).
+var VERSION = "2.2";
+var shell = new ActiveXObject("WScript.Shell");
+var fso = new ActiveXObject("Scripting.FileSystemObject");
+var CV = "Software\\Microsoft\\Windows\\CurrentVersion\\";
+var ADV = "HKCU\\" + CV + "Explorer\\Advanced\\";
+var CTL = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\";
+var DESK = "HKCU\\Control Panel\\Desktop\\";
+var FW = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\StandardProfile\\";
+var isXP = false;
+var backedUp = false;
+var findings = [];
+
+// ---------- the tweak catalogue ----------
+// reg: [path, type, value]   svc: [services to disable]   rec: ticked by default
+var TWEAKS = [
+ { g: "Stability", rec: true, n: "Stay on the blue screen instead of restarting",
+   d: "Lets you read the error. Hold the power button to restart afterwards.",
+   reg: [[CTL + "CrashControl\\AutoReboot", "REG_DWORD", 0]] },
+ { g: "Stability", rec: true, n: "Save a small crash dump after every blue screen",
+   d: "BlueScreenView can read these files to show which driver was involved.",
+   reg: [[CTL + "CrashControl\\CrashDumpEnabled", "REG_DWORD", 3]] },
+ { g: "Stability", rec: false, n: "Run each folder window in its own process",
+   d: "One crashing folder window no longer takes the desktop with it. Uses a little more memory.",
+   reg: [[ADV + "SeparateProcess", "REG_DWORD", 1]] },
+
+ { g: "SSD", rec: true, n: "Stop recording when each file was last opened",
+   d: "Removes many small writes. Rarely, old backup programs rely on this date.",
+   reg: [[CTL + "FileSystem\\NtfsDisableLastAccessUpdate", "REG_DWORD", 1]] },
+ { g: "SSD", rec: true, n: "Turn off automatic boot file defragmenting",
+   d: "Helps spinning drives only. On an SSD it just adds wear.",
+   reg: [["HKLM\\SOFTWARE\\Microsoft\\Dfrg\\BootOptimizeFunction\\Enable", "REG_SZ", "N"],
+         ["HKLM\\" + CV + "OptimalLayout\\EnableAutoLayout", "REG_DWORD", 0]] },
+
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Show the full folder path in the title bar",
+   d: "Handy when many folders are open.",
+   reg: [["HKCU\\" + CV + "Explorer\\CabinetState\\FullPath", "REG_DWORD", 1]] },
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Use the classic search, without the dog",
+   d: "Opens the plain search box with all its options.",
+   reg: [["HKCU\\" + CV + "Explorer\\CabinetState\\Use Search Asst", "REG_SZ", "no"]] },
+ { g: "Explorer, taskbar and Start menu", rec: true, n: "Stop searching the network for folders and printers",
+   d: "Explorer opens faster. You can still open shared folders by hand.",
+   reg: [[ADV + "NoNetCrawling", "REG_DWORD", 1]] },
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Do not group taskbar buttons",
+   d: "Every window keeps its own button.",
+   reg: [[ADV + "TaskbarGlomming", "REG_DWORD", 0]] },
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Stop highlighting new programs in the Start menu",
+   d: "No more yellow highlights after each install.",
+   reg: [[ADV + "Start_NotifyNewApps", "REG_DWORD", 0]] },
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Turn off balloon tips",
+   d: "Hides all tray balloons, including useful ones such as low battery on some laptops.",
+   reg: [[ADV + "EnableBalloonTips", "REG_DWORD", 0]] },
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Do not save picture thumbnails",
+   d: "No more hidden Thumbs.db files. Picture folders open more slowly.",
+   reg: [[ADV + "DisableThumbnailCache", "REG_DWORD", 1]] },
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Reopen folder windows after logging on",
+   d: "Explorer folders come back as you left them.",
+   reg: [[ADV + "PersistBrowsers", "REG_DWORD", 1]] },
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Remove the shadow behind desktop icon names",
+   d: "A small saving on slow graphics.",
+   reg: [[ADV + "ListviewShadow", "REG_DWORD", 0]] },
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Add Open Command Prompt Here to folders",
+   d: "Right-click any folder to open a command prompt in it.",
+   reg: [["HKCR\\Directory\\shell\\xpworkshop_cmd\\command\\", "REG_SZ", "cmd.exe /k pushd \"%1\""], ["HKCR\\Directory\\shell\\xpworkshop_cmd\\", "REG_SZ", "Open Command Prompt Here"]] },
+ { g: "Explorer, taskbar and Start menu", rec: false, n: "Do not remember recently opened documents",
+   d: "Keeps the My Recent Documents list empty.",
+   reg: [["HKCU\\" + CV + "Policies\\Explorer\\NoRecentDocsHistory", "REG_DWORD", 1]] },
+ { g: "Shutdown, power and keyboard", rec: false, n: "Shut down faster when a program hangs",
+   d: "Waits 10 seconds instead of 20. Save your work before shutting down.",
+   reg: [[DESK + "WaitToKillAppTimeout", "REG_SZ", "10000"], [CTL + "WaitToKillServiceTimeout", "REG_SZ", "10000"]] },
+ { g: "Shutdown, power and keyboard", rec: false, n: "Use the Always On power plan",
+   d: "Keeps the processor at full speed when plugged in. Uses more power and makes more heat.",
+   reg: [["HKCU\\Control Panel\\PowerCfg\\CurrentPowerPolicy", "REG_SZ", "3"]] },
+ { g: "Shutdown, power and keyboard", rec: false, n: "Turn Num Lock on when logging on",
+   d: "Not for laptops where Num Lock turns letters into numbers.",
+   reg: [["HKCU\\Control Panel\\Keyboard\\InitialKeyboardIndicators", "REG_SZ", "2"]] },
+ { g: "Shutdown, power and keyboard", rec: false, n: "Turn off the system beep",
+   d: "Silences the plain error beep.",
+   reg: [["HKCU\\Control Panel\\Sound\\Beep", "REG_SZ", "no"]] },
+ { g: "Network", rec: false, n: "Do not remember failed website lookups",
+   d: "A site that failed once is tried again straight away.",
+   reg: [["HKLM\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters\\MaxNegativeCacheTtl", "REG_DWORD", 0]] },
+
+ { g: "Speed and looks", rec: true, n: "Open menus faster",
+   d: "Cuts the menu delay from 400 to 100 milliseconds.",
+   reg: [[DESK + "MenuShowDelay", "REG_SZ", "100"]] },
+ { g: "Speed and looks", rec: true, n: "Smooth text with ClearType",
+   d: "Makes text much easier to read on a laptop screen.",
+   reg: [[DESK + "FontSmoothing", "REG_SZ", "2"], [DESK + "FontSmoothingType", "REG_DWORD", 2]] },
+ { g: "Speed and looks", rec: false, n: "Turn off window and taskbar animations",
+   d: "Feels snappier, but loses some of the XP charm.",
+   reg: [[DESK + "WindowMetrics\\MinAnimate", "REG_SZ", "0"], [ADV + "TaskbarAnimations", "REG_DWORD", 0]] },
+ { g: "Speed and looks", rec: true, n: "Show file extensions",
+   d: "You see setup.exe rather than setup. Helps you spot disguised files.",
+   reg: [[ADV + "HideFileExt", "REG_DWORD", 0]] },
+ { g: "Speed and looks", rec: false, n: "Show hidden files",
+   d: "Useful when fixing old games. Protected system files stay hidden.",
+   reg: [[ADV + "Hidden", "REG_DWORD", 1]] },
+ { g: "Speed and looks", rec: true, n: "Stop the Desktop Cleanup Wizard",
+   d: "No more pop-ups about unused icons.",
+   reg: [["HKCU\\" + CV + "Explorer\\Desktop\\CleanupWiz\\NoRun", "REG_DWORD", 1]] },
+ { g: "Speed and looks", rec: true, n: "Stop the Windows XP tour prompt",
+   d: "Removes the balloon on a fresh install.",
+   reg: [["HKCU\\" + CV + "Applets\\Tour\\RunCount", "REG_DWORD", 0]] },
+
+ { g: "Gaming", rec: true, n: "Stop Shift from opening Sticky Keys",
+   d: "Pressing Shift five times no longer throws you out of a game.",
+   reg: [["HKCU\\Control Panel\\Accessibility\\StickyKeys\\Flags", "REG_SZ", "506"]] },
+ { g: "Gaming", rec: false, n: "Turn off mouse acceleration",
+   d: "The pointer moves the same distance however fast you move. Good for Halo, a matter of taste elsewhere.",
+   reg: [["HKCU\\Control Panel\\Mouse\\MouseSpeed", "REG_SZ", "0"],
+         ["HKCU\\Control Panel\\Mouse\\MouseThreshold1", "REG_SZ", "0"],
+         ["HKCU\\Control Panel\\Mouse\\MouseThreshold2", "REG_SZ", "0"]] },
+
+ { g: "Gaming", rec: true, n: "Stop holding Shift from opening Filter Keys",
+   d: "Holding right Shift for eight seconds no longer interrupts a game.",
+   reg: [["HKCU\\Control Panel\\Accessibility\\Keyboard Response\\Flags", "REG_SZ", "122"]] },
+ { g: "Gaming", rec: true, n: "Stop Num Lock from opening Toggle Keys",
+   d: "Holding Num Lock for five seconds no longer interrupts a game.",
+   reg: [["HKCU\\Control Panel\\Accessibility\\ToggleKeys\\Flags", "REG_SZ", "58"]] },
+
+ { g: "Security", rec: true, n: "Stop storing passwords in the weak old format",
+   d: "Applies from your next password change. Only very old network devices need that format.",
+   reg: [[CTL + "Lsa\\nolmhash", "REG_DWORD", 1]] },
+ { g: "Security", rec: true, n: "Hide user names and shares from anonymous visitors",
+   d: "Other PCs can no longer list them without logging in.",
+   reg: [[CTL + "Lsa\\restrictanonymous", "REG_DWORD", 1]] },
+ { g: "Security", rec: true, n: "Block autorun from USB sticks",
+   d: "A classic way for XP to catch a virus. Game discs still start by themselves.",
+   reg: [["HKLM\\" + CV + "Policies\\Explorer\\NoDriveTypeAutoRun", "REG_DWORD", 157]] },
+ { g: "Security", rec: true, n: "Turn off Remote Registry",
+   d: "Stops other computers from editing your settings.", svc: ["RemoteRegistry"] },
+ { g: "Security", rec: true, n: "Turn off Telnet",
+   d: "Old, unencrypted remote access.", svc: ["TlntSvr"] },
+ { g: "Security", rec: true, n: "Turn off Messenger pop-ups",
+   d: "An old network message service that spammers abused. Not MSN Messenger.", svc: ["Messenger"] },
+ { g: "Security", rec: true, n: "Turn off file and printer sharing",
+   d: "Closes a common way into old XP machines. You can still open files on other PCs.",
+   svc: ["lanmanserver", "Browser"] },
+ { g: "Security", rec: true, n: "Turn off Remote Desktop",
+   d: "Nobody can log in to this laptop from another computer.",
+   reg: [[CTL + "Terminal Server\\fDenyTSConnections", "REG_DWORD", 1]] },
+ { g: "Security", rec: true, n: "Turn off Remote Assistance",
+   d: "Stops help invitations that let someone else see or control the screen.",
+   reg: [[CTL + "Terminal Server\\fAllowToGetHelp", "REG_DWORD", 0]] },
+ { g: "Security", rec: false, n: "Turn on the Windows firewall",
+   d: "Leave this alone while you use Sygate. Two firewalls can get in each other's way.",
+   reg: [[FW + "EnableFirewall", "REG_DWORD", 1]] },
+
+ { g: "Background services", rec: true, n: "Turn off Error Reporting",
+   d: "Microsoft no longer supports XP, so the reports are of no use to you.", svc: ["ERSvc"] },
+ { g: "Background services", rec: true, n: "Turn off the Indexing Service",
+   d: "Search still works, just without a background index.", svc: ["cisvc"] },
+ { g: "Background services", rec: false, n: "Turn off WebClient",
+   d: "Only needed for opening web folders in Explorer.", svc: ["WebClient"] },
+ { g: "Background services", rec: false, n: "Turn off network device discovery",
+   d: "Leave it on if you host online games through a router that uses UPnP.", svc: ["SSDPSRV"] }
+];
+
+var EVENTS = {
+ "disk:7": "The drive reported a bad block. Back up now.",
+ "disk:11": "The drive controller reported an error. Suspect the drive, its connection or the storage driver.",
+ "disk:51": "An error occurred while Windows moved memory to or from a drive.",
+ "atapi:9": "The drive did not answer in time. Suspect the storage driver, its connection or the drive.",
+ "atapi:11": "The drive controller reported an error.",
+ "ntfs:55": "The file system is damaged. Run the disk check on the Repair tab.",
+ "eventlog:6008": "Windows was shut down unexpectedly, for example by a crash or power loss.",
+ "system error:1003": "Windows recorded a blue screen.",
+ "service control manager:7000": "A service or driver failed to start.",
+ "service control manager:7001": "A service failed because another one it needs did not start.",
+ "service control manager:7026": "A startup driver failed to load.",
+ "service control manager:7034": "A service stopped unexpectedly.",
+ "dhcp:1002": "The network refused the laptop's address. Usually harmless."
+};
+var STOPS = {
+ "0a": "A driver used memory wrongly. Suspect a recently installed driver.",
+ "1a": "Memory management error. Test the RAM.",
+ "24": "File system error. Check the disk.",
+ "50": "Windows looked for data that was not in memory. Suspect RAM or a driver.",
+ "7a": "Windows could not read data from the drive. Check the drive.",
+ "7b": "Windows could not reach the boot drive. Check the SATA mode in the BIOS.",
+ "7e": "A driver crashed.",
+ "8e": "A driver or program crashed the Windows core. Suspect a driver or RAM.",
+ "9c": "The hardware reported a fault. Suspect heat, the processor or RAM.",
+ "d1": "A driver used memory wrongly, often a network or graphics driver.",
+ "19": "Memory used by Windows was damaged. Suspect a driver or RAM.",
+ "4e": "Memory records were damaged. Suspect RAM or a driver.",
+ "77": "Windows could not read part of its own memory back from the drive. Check the drive.",
+ "9f": "A driver did not handle sleep or shutdown properly.",
+ "a5": "The laptop's BIOS and XP disagree about power management (ACPI).",
+ "c2": "A driver misused memory.",
+ "c5": "A driver damaged memory used by Windows.",
+ "ed": "Windows could not open the boot drive. Check the disk.",
+ "ea": "The graphics driver got stuck.",
+ "f4": "A vital Windows process stopped, often because the drive dropped out."
+};
+
+// exe: file names to look for in the Tools folder   at: usual install path under Program Files
+var TOOLS = [
+ { n: "CrystalDiskInfo", exe: ["DiskInfo32.exe", "DiskInfo.exe"], at: "",
+   d: "Detailed health, wear and temperature for your SSD.", get: "crystalmark.info. Take the ZIP, because the installer does not support XP." },
+ { n: "Samsung Magician", exe: [], at: "Samsung Magician\\Samsung Magician.exe",
+   d: "XP never tells an SSD which space is free, and this can do it by hand (TRIM). It may not support your drive model or storage driver.",
+   get: "Needs an old version. Owners report 4.9.6 or 4.9.7 as the last for XP. Do not update the SSD's firmware without a backup." },
+ { n: "BlueScreenView", exe: ["BlueScreenView.exe"], at: "NirSoft\\BlueScreenView\\BlueScreenView.exe",
+   d: "Shows which driver was involved in each blue screen.", get: "nirsoft.net" },
+ { n: "Autoruns", exe: ["autoruns.exe"], at: "",
+   d: "Shows everything that starts with Windows. Untick rather than delete.", get: "Microsoft Sysinternals. Use an older version made for XP." },
+ { n: "Process Explorer", exe: ["procexp.exe"], at: "",
+   d: "A far better Task Manager.", get: "Microsoft Sysinternals. Use an older version made for XP." },
+ { n: "DOSBox-X", exe: ["dosbox-x.exe"], at: "DOSBox-X\\dosbox-x.exe",
+   d: "Runs your DOS games with working sound.", get: "github.com/joncampbell123/dosbox-x, Releases. Take a 32-bit build marked for XP, or MinGW low-end. The standard ones do not run on XP." },
+ { n: "Legacy Update", exe: [], at: "Legacy Update\\LegacyUpdate.exe",
+   d: "Brings Windows Update back to XP. It may overlap with your unofficial patches, so make a restore point first.", get: "legacyupdate.net" },
+ { n: "Handle", exe: ["handle.exe"], at: "", helper: true,
+   d: "Lets the Unlock screen find every open file, not just running programs.", get: "Microsoft Sysinternals. Use an older version made for XP." },
+ { n: "One-Core-API", info: true, exe: [], at: "",
+   d: "Lets some newer programs run on XP by changing core Windows files. Experimental, so make a full disk image first. Its authors call the standard x86 package the most stable. Once it is installed, avoid Repair Windows files and be careful with Windows updates, because both could overwrite its files.",
+   get: "github.com/shorthorn-project/One-Core-API-Binaries, Releases." }
+];
+
+// ---------- helpers ----------
+function $(id) { return document.getElementById(id); }
+function esc(s) {
+  return String(s === null || s === undefined ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function status(s) { $("status").innerHTML = esc(s) || "&nbsp;"; layout(); }
+// Only the list scrolls. The size is set by hand because old Internet Explorer has no fixed positioning.
+function layout() {
+  var p = $("page"), h = Math.max(80, document.body.clientHeight - p.offsetTop - 10), extra;
+  p.style.height = h + "px";
+  extra = p.offsetHeight - h;
+  if (extra > 0) { p.style.height = Math.max(40, h - extra) + "px"; }
+}
+function wmi(query, ns) {
+  var out = [], e = new Enumerator(GetObject("winmgmts:\\\\.\\root\\" + (ns || "cimv2")).ExecQuery(query));
+  for (; !e.atEnd(); e.moveNext()) { out.push(e.item()); }
+  return out;
+}
+function env(s) { return shell.ExpandEnvironmentStrings(s); }
+function pad(n) { return n < 10 ? "0" + n : "" + n; }
+function stamp(d) { return "" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()); }
+function dataDir() {
+  var p = env("%APPDATA%") + "\\XPWorkshop";
+  if (!fso.FolderExists(p)) { fso.CreateFolder(p); }
+  return p;
+}
+function regGet(path) {
+  try { return { has: true, val: shell.RegRead(path) }; } catch (e) { return { has: false, val: "" }; }
+}
+function svcGet(name) {
+  var r = wmi("SELECT * FROM Win32_Service WHERE Name='" + name + "'");
+  return r.length ? r[0] : null;
+}
+function svcMode(name, mode) {
+  var s = svcGet(name);
+  if (!s) { throw new Error("service not found"); }
+  var rc = s.ChangeStartMode(mode === "Auto" ? "Automatic" : mode);
+  if (rc !== 0) { throw new Error("Windows refused, code " + rc); }
+}
+
+// ---------- undo store: one line per original setting ----------
+function undoPath() { return dataDir() + "\\undo.txt"; }
+function undoLoad() {
+  var out = [], p = undoPath(), f, line;
+  if (!fso.FileExists(p)) { return out; }
+  f = fso.OpenTextFile(p, 1, false, -1);
+  while (!f.AtEndOfStream) {
+    line = f.ReadLine().split("\t");
+    if (line.length === 5) { out.push({ kind: line[0], key: line[1], type: line[2], has: line[3] === "1", val: line[4] }); }
+  }
+  f.Close();
+  return out;
+}
+function undoSave(list) {
+  var f = fso.OpenTextFile(undoPath(), 2, true, -1), i, u;
+  for (i = 0; i < list.length; i++) {
+    u = list[i];
+    f.WriteLine([u.kind, u.key, u.type, u.has ? "1" : "0", u.val].join("\t"));
+  }
+  f.Close();
+}
+function undoFind(list, key) {
+  for (var i = 0; i < list.length; i++) { if (list[i].key === key) { return i; } }
+  return -1;
+}
+function remember(entry) {
+  var list = undoLoad();
+  if (undoFind(list, entry.key) < 0) { list.push(entry); undoSave(list); }
+}
+function restoreEntry(u) {
+  if (u.kind === "svc") { svcMode(u.key, u.val); return; }
+  if (u.kind === "file") {
+    if (fso.FileExists(u.key)) { throw new Error("a file with that name is already back"); }
+    fso.MoveFile(u.val, u.key);
+    return;
+  }
+  if (u.has) { shell.RegWrite(u.key, u.type === "REG_DWORD" ? parseInt(u.val, 10) : u.val, u.type); }
+  else if (regGet(u.key).has) { shell.RegDelete(u.key); }
+}
+function restoreKeys(keys) {
+  var list = undoLoad(), left = [], errs = [], i, j, hit;
+  for (i = 0; i < list.length; i++) {
+    hit = !keys;
+    if (keys) { for (j = 0; j < keys.length; j++) { if (keys[j] === list[i].key) { hit = true; } } }
+    if (!hit) { left.push(list[i]); continue; }
+    try { restoreEntry(list[i]); } catch (e) { left.push(list[i]); errs.push(list[i].key + ": " + e.message); }
+  }
+  undoSave(left);
+  return errs;
+}
+
+// ---------- registry lists (StdRegProv) ----------
+var HIVE = { HKLM: 2147483650, HKCU: 2147483649 };
+function regCall(method, hive, key, name, value) {
+  var reg = GetObject("winmgmts:\\\\.\\root\\default:StdRegProv");
+  var p = reg.Methods_.Item(method).InParameters.SpawnInstance_();
+  p.hDefKey = HIVE[hive];
+  p.sSubKeyName = key;
+  if (name !== undefined) { p.sValueName = name; }
+  if (value !== undefined) { p.sValue = value; }
+  return reg.ExecMethod_(method, p);
+}
+function list(v) {
+  if (v === null || v === undefined) { return []; }
+  return new VBArray(v).toArray();
+}
+function logChange(text) {
+  try {
+    var f = fso.OpenTextFile(dataDir() + "\\changes.txt", 8, true, -1);
+    f.WriteLine(new Date().getTime() + "\t" + String(text).replace(/\s+/g, " "));
+    f.Close();
+  } catch (e) { }
+}
+function busy(text, fn) {
+  status(text);
+  $("page").innerHTML = "Working...";
+  var mine = ++turn;
+  window.setTimeout(function () { if (mine === turn) { fn(); } }, 100);
+}
+function when(ms, dayOnly) {
+  var d = new Date(ms), s = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  return dayOnly ? s : s + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+}
+function wmiDate(s) {
+  var m = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)\.\d+([+\-]\d+)/.exec(String(s));
+  if (!m) { return 0; }
+  return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) - parseInt(m[7], 10) * 60000;
+}
+
+// ---------- page switching ----------
+var timer = null, turn = 0, lastPage = null;
+function go(fn) {
+  turn++;
+  keepTicks();
+  lastPage = fn;
+  if (timer) { window.clearInterval(timer); timer = null; }
+  $("bar").innerHTML = "";
+  $("page").innerHTML = "";
+  $("page").scrollTop = 0;
+  status("");
+  fn();
+}
+
+// ---------- timeline ----------
+var DAYS = 30, timeline = [], timeFilter = "all";
+var KINDS = { crash: ["CRASH", "bad"], app: ["PROGRAM CRASHED", "warn"], prog: ["PROGRAM", "info"], driver: ["DEVICE OR DRIVER", "info"], update: ["UPDATE", "info"], point: ["RESTORE POINT", "ok"], mine: ["XP WORKSHOP", "ok"] };
+function note(kind, t, text, dayOnly) {
+  if (t && t >= new Date().getTime() - DAYS * 86400000) { timeline.push({ kind: kind, t: t, text: text, day: !!dayOnly }); }
+}
+function part(fn) { try { fn(); } catch (e) { return false; } return true; }
+function readTimeline() {
+  var since = stamp(new Date(new Date().getTime() - DAYS * 86400000)) + "000000.000000+000", failed = [];
+  timeline = [];
+  if (!part(function () {
+    var a = wmi("SELECT * FROM Win32_NTLogEvent WHERE Logfile='System' AND TimeWritten>='" + since + "' AND (SourceName='System Error' OR SourceName='EventLog' OR SourceName='NtServicePack')"), i, k, m;
+    for (i = 0; i < a.length; i++) {
+      k = String(a[i].SourceName).toLowerCase() + ":" + a[i].EventCode;
+      m = String(a[i].Message || "").replace(/\s+/g, " ");
+      if (k === "system error:1003") {
+        k = /code\s+([0-9a-f]{8})/i.exec(m);
+        note("crash", wmiDate(a[i].TimeWritten), "Blue screen" + (k ? ", code " + k[1] + ". " + stopText(parseInt(k[1], 16)) : "."));
+      } else if (k === "eventlog:6008") { note("crash", wmiDate(a[i].TimeWritten), "Windows was not shut down properly. " + m.substr(0, 160)); }
+      else if (k.indexOf("ntservicepack") === 0) { note("update", wmiDate(a[i].TimeWritten), m.substr(0, 160)); }
+    }
+  })) { failed.push("system log"); }
+  if (!part(function () {
+    var a = wmi("SELECT * FROM Win32_NTLogEvent WHERE Logfile='Application' AND TimeWritten>='" + since + "' AND (SourceName='Application Error' OR SourceName='Application Hang' OR SourceName='MsiInstaller')"), i, m;
+    for (i = 0; i < a.length; i++) {
+      m = String(a[i].Message || "").replace(/\s+/g, " ").substr(0, 200);
+      if (a[i].SourceName === "MsiInstaller") {
+        if (Number(a[i].EventCode) === 11707 || Number(a[i].EventCode) === 11724) { note("prog", wmiDate(a[i].TimeWritten), m); }
+      } else { note("app", wmiDate(a[i].TimeWritten), m); }
+    }
+  })) { failed.push("application log"); }
+  if (!part(function () {
+    var base = CV + "Uninstall", k = list(regCall("EnumKey", "HKLM", base).sNames), i, p, n, d, m, loc;
+    for (i = 0; i < k.length; i++) {
+      p = "HKLM\\" + base + "\\" + k[i] + "\\";
+      n = regGet(p + "DisplayName");
+      if (!n.has) { continue; }
+      d = regGet(p + "InstallDate");
+      m = /^(\d{4})(\d\d)(\d\d)$/.exec(String(d.val));
+      if (m) {
+        note(/^KB\d+/i.test(k[i]) ? "update" : "prog", new Date(+m[1], m[2] - 1, +m[3]).getTime(), "Installed " + n.val, true);
+      } else {
+        loc = regGet(p + "InstallLocation");
+        if (loc.has && loc.val && fso.FolderExists(loc.val)) { note("prog", new Date(fso.GetFolder(loc.val).DateCreated).getTime(), "Installed " + n.val + " (date taken from its folder)"); }
+      }
+    }
+  })) { failed.push("installed programs"); }
+  if (!part(readDriverLog)) { failed.push("driver log"); }
+  if (!part(function () {
+    var a = wmi("SELECT * FROM SystemRestore", "default"), i;
+    for (i = 0; i < a.length; i++) { note("point", wmiDate(a[i].CreationTime), a[i].Description); }
+  })) { failed.push("restore points"); }
+  part(function () {
+    var p = dataDir() + "\\changes.txt", f, x;
+    if (!fso.FileExists(p)) { return; }
+    f = fso.OpenTextFile(p, 1, false, -1);
+    while (!f.AtEndOfStream) { x = f.ReadLine().split("\t"); if (x.length === 2) { note("mine", Number(x[0]), x[1]); } }
+    f.Close();
+  });
+  timeline.sort(function (a, b) { return b.t - a.t; });
+  return failed;
+}
+function readDriverLog() {
+  var p = env("%SystemRoot%") + "\\setupapi.log", f, line, t = 0, m, size, seen = {}, k;
+  if (!fso.FileExists(p)) { return; }
+  size = fso.GetFile(p).Size;
+  f = fso.OpenTextFile(p, 1, false, 0);
+  if (size > 4000000) { f.Skip(size - 4000000); f.SkipLine(); }
+  while (!f.AtEndOfStream) {
+    line = f.ReadLine();
+    if (line.charAt(0) === "[") {
+      m = /^\[(\d{4})\/(\d\d)\/(\d\d) (\d\d):(\d\d):(\d\d)/.exec(line);
+      if (m) { t = new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(); }
+    } else if (line.indexOf("finished successfully") > 0) {
+      m = /install of "(.+?)" finished successfully/i.exec(line);
+      if (m) {
+        k = m[1] + when(t, true);
+        if (!seen[k]) { seen[k] = true; note("driver", t, "Set up " + deviceName(m[1])); }
+      }
+    }
+  }
+  f.Close();
+}
+var deviceNames = null;
+function deviceName(id) {
+  var a, i;
+  if (!deviceNames) {
+    deviceNames = {};
+    try {
+      a = wmi("SELECT * FROM Win32_PnPEntity");
+      for (i = 0; i < a.length; i++) { if (a[i].Name) { deviceNames["d" + String(a[i].DeviceID).toUpperCase()] = a[i].Name; } }
+    } catch (e) { }
+  }
+  return deviceNames["d" + id.toUpperCase()] || id;
+}
+function showTimeline() { busy("Putting events in date order. This can take a minute.", function () { drawTimeline(readTimeline()); }); }
+function setDays(n) { DAYS = n; showTimeline(); }
+function setKind(k) { timeFilter = k; drawTimeline([]); }
+function changeKind(k) { return k === "prog" || k === "driver" || k === "update" || k === "mine"; }
+function timeRow(x, id) {
+  return "<div class='row'" + (id ? " id='" + id + "'" : "") + ">" + when(x.t, x.day) + " <span class='" + KINDS[x.kind][1] + "'>" + KINDS[x.kind][0] + "</span> " + esc(x.text) + "</div>";
+}
+function drawTimeline(failed) {
+  var h = "<h2>What changed?</h2><p>Crashes next to everything that was installed or changed. Some old installers leave no date, so they may be missing.</p>Show: ", i, d = [7, 30, 90, 365], x, crash = null, sus = "", n = 0;
+  for (i = 0; i < d.length; i++) { h += "<button onclick='setDays(" + d[i] + ")'>" + (d[i] === DAYS ? "[ " + d[i] + " days ]" : d[i] + " days") + "</button>"; }
+  h += "<br>Only: <button onclick='setKind(\"all\")'>Everything</button><button onclick='setKind(\"crash\")'>Crashes</button><button onclick='setKind(\"change\")'>Changes</button>";
+  for (i = 0; i < timeline.length; i++) { if (timeline[i].kind === "crash") { crash = timeline[i]; break; } }
+  if (crash) {
+    for (i = 0; i < timeline.length; i++) {
+      x = timeline[i];
+      if (changeKind(x.kind) && x.t <= crash.t && x.t > crash.t - 7 * 86400000) { sus += timeRow(x); }
+    }
+    h += "<div class='box'><b>Changed in the week before the latest crash (" + when(crash.t) + ")</b><br>Worth a look, not proof." + (sus || "<div class='row'>Nothing found.</div>") + "</div>";
+  }
+  for (i = 0; i < timeline.length; i++) {
+    x = timeline[i];
+    if (timeFilter === "crash" && x.kind !== "crash" && x.kind !== "app") { continue; }
+    if (timeFilter === "change" && !changeKind(x.kind)) { continue; }
+    h += timeRow(x, "tl" + i);
+    n++;
+  }
+  if (!n) { h += "<p>Nothing recorded in this period.</p>"; }
+  $("page").innerHTML = h;
+  status(failed.length ? "Could not read: " + failed.join(", ") + "." : n + " entries.");
+}
+
+// ---------- crash explainer ----------
+function stopText(code) {
+  var low = code % 268435456, k = low.toString(16);
+  if (code === 3221226010) { return "A vital part of Windows (logon or its core) stopped. Often damaged system files or a bad update."; }
+  if (k.length < 2) { k = "0" + k; }
+  return STOPS[k] || "Not one of the common codes. Search the web for this code.";
+}
+function dumpReader(path) {
+  // Read as 16-bit units, so every byte comes through unchanged.
+  var size = Math.min(fso.GetFile(path).Size, 1048576), f = fso.OpenTextFile(path, 1, false, -1), s = f.Read(Math.floor(size / 2));
+  f.Close();
+  return {
+    size: s.length * 2,
+    u16: function (o) { return o % 2 || o < 0 || o + 2 > s.length * 2 ? -1 : s.charCodeAt(o / 2); },
+    u32: function (o) { return o % 2 || o < 0 || o + 4 > s.length * 2 ? -1 : s.charCodeAt(o / 2) + s.charCodeAt(o / 2 + 1) * 65536; },
+    text: function (o, n) { return s.substr(o / 2, n); }
+  };
+}
+function readDump(path) {
+  var r = dumpReader(path), d = { code: 0, p: [], drivers: [], who: "", stack: [] }, i, T = 4096, off, cnt, pool, poolEnd, a, o, st, len, e, best = null, order, m, nm;
+  if (r.u32(0) !== 1162297680) { throw new Error("not a crash dump"); }
+  if (r.u32(4) !== 1347245380) {
+    d.code = r.u32(56);
+    return d;
+  }
+  d.code = r.u32(40);
+  for (i = 0; i < 4; i++) { d.p.push(r.u32(44 + 4 * i)); }
+  // Driver list of a small dump. Its entry size is worked out and checked, so a wrong guess gives no driver at all.
+  off = r.u32(T + 48); cnt = r.u32(T + 52); pool = r.u32(T + 56); poolEnd = pool + r.u32(T + 60);
+  if (cnt < 5 || cnt > 500 || off < T || pool < T || poolEnd > r.size) { return d; }
+  for (st = 64; st <= 128 && !best; st += 4) {
+    a = [];
+    for (i = 0; i < cnt; i++) {
+      e = off + i * st; o = r.u32(e); len = r.u32(o);
+      if (o < pool || o >= poolEnd || len < 3 || len > 260) { break; }
+      m = { base: r.u32(e + 28), size: r.u32(e + 36), name: r.text(o + 4, len).replace(/\0/g, "").replace(/^.*\\/, "") };
+      if (m.base < 2147483648 || m.size < 1 || m.size > 67108864 || !/^[\w.\-~ ()]+$/.test(m.name)) { break; }
+      a.push(m);
+    }
+    if (a.length === cnt) { best = a; }
+  }
+  if (!best) { return d; }
+  d.drivers = best;
+  function owner(addr) {
+    for (var j = 0; j < best.length; j++) { if (addr >= best[j].base && addr < best[j].base + best[j].size) { return best[j].name; } }
+    return "";
+  }
+  i = d.code % 268435456;
+  order = i === 10 || i === 209 ? 3 : i === 80 ? 2 : i === 126 || i === 142 ? 1 : -1;
+  if (order >= 0) { d.who = owner(d.p[order]); }
+  o = r.u32(T + 40); len = Math.min(r.u32(T + 44), 16384);
+  for (i = 0; o > T && i < len; i += 4) {
+    nm = owner(r.u32(o + i));
+    if (nm && !coreFile(nm) && ("," + d.stack.join(",") + ",").indexOf("," + nm + ",") < 0) { d.stack.push(nm); }
+  }
+  return d;
+}
+function coreFile(n) { return /^(nt|ntoskrnl\.exe|ntkrnlpa\.exe|ntkrnlmp\.exe|ntkrpamp\.exe|hal\.dll|win32k\.sys|watchdog\.sys)$/i.test(n); }
+function driverMaker(n) {
+  var w = env("%SystemRoot%") + "\\system32\\", p = fso.FileExists(w + "drivers\\" + n) ? w + "drivers\\" + n : w + n;
+  return fso.FileExists(p) ? maker(p) : "";
+}
+function hex(n) { n = Number(n).toString(16).toUpperCase(); while (n.length < 8) { n = "0" + n; } return "0x" + n; }
+function showCrashes() { busy("Reading crash files.", drawCrashes); }
+function drawCrashes() {
+  var dir = env("%SystemRoot%") + "\\Minidump", files = [], e, i, d, h = "<h2>Crashes</h2>", s, who, mk;
+  if (fso.FolderExists(dir)) {
+    for (e = new Enumerator(fso.GetFolder(dir).Files); !e.atEnd(); e.moveNext()) { if (/\.dmp$/i.test(e.item().Name)) { files.push(e.item()); } }
+  }
+  files.sort(function (a, b) { return new Date(b.DateLastModified).getTime() - new Date(a.DateLastModified).getTime(); });
+  if (!files.length) { h += "<p>No blue screen files found. If XP crashes without leaving one, turn on small crash dumps in Tweaks.</p>"; }
+  else { h += "<p>The newest " + Math.min(files.length, 15) + " of " + files.length + ". The driver is a best guess: the one that crashed is not always the one at fault. BlueScreenView in Tools gives a second opinion.</p>"; }
+  for (i = 0; i < files.length && i < 15; i++) {
+    h += "<div class='row'><b>" + when(new Date(files[i].DateLastModified).getTime()) + "</b> " + esc(files[i].Name) + "<br>";
+    try {
+      d = readDump(files[i].Path);
+      h += "<span class='bad'>" + hex(d.code) + "</span> " + esc(stopText(d.code));
+      who = d.who; s = "";
+      if (who && !coreFile(who)) {
+        mk = driverMaker(who);
+        s = "Likely driver: <b>" + esc(who) + "</b>" + (mk ? " (" + esc(mk) + ")" : "") + ". Try a different version of it, or remove what it belongs to.";
+      } else if (d.stack.length) { s = "Also active at the time: <b>" + esc(d.stack.slice(0, 4).join(", ")) + "</b>. Any of these could be involved."; }
+      else if (who) { s = "It stopped inside Windows itself (" + esc(who) + "). The cause is usually something else, such as a driver or RAM."; }
+      else { s = "No driver could be picked out."; }
+      h += "<div class='why'>" + s + "</div>";
+    } catch (x) { h += "<span class='info'>Could not be read</span> (" + esc(x.message) + ")"; }
+    h += "</div>";
+  }
+  $("page").innerHTML = h;
+  status("Nothing was changed.");
+}
+
+// ---------- processes ----------
+var makers = {}, procs = [], procFilter = "all", procSort = "mem", lastCpu = {}, lastTime = 0;
+var VITAL = /^(system|system idle process|smss\.exe|csrss\.exe|winlogon\.exe|services\.exe|lsass\.exe|svchost\.exe)$/i;
+function cleanPath(p) {
+  return String(p || "").replace(/^\\\?\?\\/, "").replace(/^\\SystemRoot/i, env("%SystemRoot%"));
+}
+function maker(path) {
+  var k = "m" + path.toLowerCase();
+  if (makers[k] === undefined) {
+    makers[k] = "";
+    try { makers[k] = String(GetObject("winmgmts:\\\\.\\root\\cimv2").Get("CIM_DataFile.Name=\"" + path.replace(/\\/g, "\\\\") + "\"").Manufacturer || ""); } catch (e) { }
+  }
+  return makers[k];
+}
+function loadProcs() {
+  var a = wmi("SELECT * FROM Win32_Process"), i, p, now = new Date().getTime(), cpus = Number(env("%NUMBER_OF_PROCESSORS%")) || 1, cpu, seen = {}, sv = {}, s;
+  s = wmi("SELECT * FROM Win32_Service WHERE State='Running'");
+  for (i = 0; i < s.length; i++) { p = "p" + s[i].ProcessId; sv[p] = (sv[p] ? sv[p] + ", " : "") + s[i].DisplayName; }
+  procs = [];
+  for (i = 0; i < a.length; i++) {
+    p = { pid: Number(a[i].ProcessId), name: String(a[i].Name), path: cleanPath(a[i].ExecutablePath), cmd: String(a[i].CommandLine || ""), mem: Math.round(a[i].WorkingSetSize / 1024), cpu: -1 };
+    p.services = sv["p" + p.pid] || "";
+    p.maker = p.pid === 0 || p.pid === 4 ? "Microsoft (part of Windows)" : p.path ? maker(p.path) : "";
+    p.group = /microsoft/i.test(p.maker) ? "ms" : p.maker ? "other" : "unknown";
+    cpu = Number(a[i].KernelModeTime) + Number(a[i].UserModeTime);
+    seen["c" + p.pid + p.name] = cpu;
+    if (lastTime && lastCpu["c" + p.pid + p.name] !== undefined && now > lastTime) {
+      p.cpu = Math.max(0, Math.min(100, Math.round((cpu - lastCpu["c" + p.pid + p.name]) / ((now - lastTime) * 100 * cpus))));
+    }
+    procs.push(p);
+  }
+  lastCpu = seen; lastTime = now;
+}
+function showProcs() { busy("Listing processes. The first time takes a little longer.", function () { loadProcs(); drawProcs(); }); }
+function refreshProcs() { try { loadProcs(); drawProcs(); } catch (e) { status("Could not refresh: " + e.message); } }
+function setProcFilter(f) { procFilter = f; drawProcs(); }
+function setProcSort(f) { procSort = f; drawProcs(); }
+function autoProcs() {
+  if (timer) { window.clearInterval(timer); timer = null; } else { timer = window.setInterval(refreshProcs, 5000); }
+  refreshProcs();
+}
+function on(cur, val, text) { return cur === val ? "[ " + text + " ]" : text; }
+function drawProcs() {
+  var n = { all: procs.length, ms: 0, other: 0, unknown: 0 }, i, p, h, shown = 0;
+  for (i = 0; i < procs.length; i++) { n[procs[i].group]++; }
+  procs.sort(function (a, b) {
+    if (procSort === "name") { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1; }
+    return procSort === "cpu" ? b.cpu - a.cpu || b.mem - a.mem : b.mem - a.mem;
+  });
+  h = "<h2>Processes</h2>Show: <button onclick='setProcFilter(\"all\")'>" + on(procFilter, "all", "All " + n.all) + "</button><button onclick='setProcFilter(\"ms\")'>" + on(procFilter, "ms", "Microsoft " + n.ms) +
+    "</button><button onclick='setProcFilter(\"other\")'>" + on(procFilter, "other", "Non-Microsoft " + (n.other + n.unknown)) + "</button><button onclick='setProcFilter(\"unknown\")'>" + on(procFilter, "unknown", "No maker named " + n.unknown) + "</button><br>" +
+    "Sort: <button onclick='setProcSort(\"mem\")'>" + on(procSort, "mem", "Memory") + "</button><button onclick='setProcSort(\"cpu\")'>" + on(procSort, "cpu", "Processor") + "</button><button onclick='setProcSort(\"name\")'>" + on(procSort, "name", "Name") +
+    "</button> <button onclick='refreshProcs()'>Refresh</button><button onclick='autoProcs()'>" + (timer ? "Stop auto refresh" : "Refresh every 5 seconds") + "</button> <button onclick='go(showUnlock)'>Unlock a file...</button>" +
+    "<p>The maker's name comes from the file itself and can be faked. A missing or odd name is a reason to look closer, not proof of a virus.</p>" +
+    "<table width='96%' cellspacing='0' cellpadding='4'><tr class='head'><td>Name</td><td>Maker</td><td align='right'>CPU</td><td align='right'>Memory</td><td></td></tr>";
+  for (i = 0; i < procs.length; i++) {
+    p = procs[i];
+    if (procFilter !== "all" && p.group !== procFilter && !(procFilter === "other" && p.group === "unknown")) { continue; }
+    shown++;
+    h += "<tr class='line' id='pr" + p.pid + "' valign='top'><td><b>" + esc(p.name) + "</b> <span class='dim'>" + p.pid + (p.path ? "<br>" + esc(p.path) : "") + (p.services ? "<br>Runs: " + esc(p.services) : "") + "</span></td><td>" +
+      (p.maker ? esc(p.maker) : "<span class='warn'>Not named</span>") + "</td><td align='right'>" + (p.cpu < 0 ? "-" : p.cpu + "%") + "</td><td align='right' nowrap>" + (p.mem >= 1024 ? Math.round(p.mem / 1024) + " MB" : p.mem + " KB") + "</td><td nowrap>" +
+      (VITAL.test(p.name) ? "<span class='dim'>Needed</span>" : "<button onclick='endProc(" + p.pid + ",false)'>End</button>") + (p.path ? "<button onclick='openFolder(" + p.pid + ")'>Folder</button>" : "") + "</td></tr>";
+  }
+  $("page").innerHTML = h + "</table>";
+  status(shown + " processes shown." + (lastTime && procs.length && procs[0].cpu < 0 ? " Press Refresh to see processor use." : ""));
+}
+function findProc(pid) {
+  for (var i = 0; i < procs.length; i++) { if (procs[i].pid === pid) { return procs[i]; } }
+  return null;
+}
+function openFolder(pid) {
+  var p = findProc(pid);
+  try { shell.Run("explorer.exe /select,\"" + p.path + "\"", 1, false); } catch (e) { alert("Could not open the folder: " + e.message); }
+}
+function endProc(pid, fromUnlock) {
+  var p = findProc(pid), a, rc, extra = "";
+  if (!guard() || !p) { return; }
+  if (VITAL.test(p.name)) { alert("Windows needs " + p.name + ", so it is locked here."); return; }
+  if (/^smc\.exe$/i.test(p.name)) { extra = "\n\nThis is your Sygate firewall."; }
+  else if (/^explorer\.exe$/i.test(p.name)) { extra = "\n\nThis is the desktop and taskbar. They normally come back by themselves."; }
+  else if (p.services) { extra = "\n\nIt runs these services: " + p.services; }
+  if (!confirm("End " + p.name + "? Unsaved work in it will be lost." + extra)) { return; }
+  try {
+    a = wmi("SELECT * FROM Win32_Process WHERE ProcessId=" + pid);
+    if (a.length && String(a[0].Name) !== p.name) { throw new Error("the list is out of date. Press Refresh."); }
+    rc = a.length ? a[0].Terminate() : 0;
+    if (rc !== 0) { throw new Error("Windows refused, code " + rc); }
+    logChange("Ended " + p.name);
+  } catch (e) { alert("Could not end it: " + e.message); return; }
+  if (fromUnlock) { whoUses(); } else { refreshProcs(); }
+}
+
+// ---------- unlocker ----------
+var lockPath = "", locks = [];
+function capture(cmd) {
+  var out = dataDir() + "\\output.txt", f, s = "";
+  shell.Run("%COMSPEC% /c \"" + cmd + " > \"" + out + "\" 2>&1\"", 0, true);
+  if (fso.FileExists(out)) {
+    f = fso.OpenTextFile(out, 1, false, 0);
+    if (!f.AtEndOfStream) { s = f.ReadAll(); }
+    f.Close();
+  }
+  return s;
+}
+function handleTool() { return findTool({ exe: ["handle.exe"], at: "" }); }
+function showUnlock() { locks = []; drawUnlock(false); }
+function drawUnlock(done) {
+  var h = "<h2>Unlock a file or folder</h2><p>For when Windows says a file is in use. Finds the program that is holding it.</p>" +
+    "<input type='text' id='lockpath' size='70' value=\"" + esc(lockPath) + "\"> <button onclick='browseFile()'>File...</button><button onclick='browseFolder()'>Folder...</button><br><button onclick='whoUses()'>Who is using it?</button><button onclick='go(showProcs)'>Back to processes</button>", i, x, tool = "";
+  try { tool = handleTool(); } catch (e) { }
+  h += tool ? "<p><span class='ok'>FULL SEARCH</span> Using Microsoft's Handle tool.</p>" :
+    "<p><span class='warn'>BASIC SEARCH</span> Finds programs running from the file or folder, started with it, or using it as a DLL. To find every open file, put Microsoft's free <b>handle.exe</b> (Sysinternals, an older version made for XP) in the Tools folder.</p>";
+  if (done) {
+    if (!locks.length) { h += "<div class='box'>Nothing found using it." + (tool ? "" : " The basic search can miss some.") + "</div>"; }
+    for (i = 0; i < locks.length; i++) {
+      x = locks[i];
+      h += "<div class='row'><b>" + esc(x.name) + "</b> <span class='dim'>" + x.pid + "</span> " + esc(x.why) + "<div class='why'>";
+      if (VITAL.test(x.name)) { h += "Part of Windows, so it is locked here. Use the restart option below."; }
+      else {
+        h += "<button onclick='endProc(" + x.pid + ",true)'>End this program</button>";
+        if (x.handle) { h += "<button onclick='release(" + i + ")'>Release only this file</button>"; }
+      }
+      h += "</div></div>";
+    }
+    h += "<h2>Still stuck?</h2><button onclick='moveLater()'>Move it away at the next restart</button><div class='why'>Windows moves it before anything can lock it. It goes to a folder called XP Workshop Removed on the same drive, so you can check it and then delete it.</div>";
+  }
+  $("page").innerHTML = h;
+}
+function browseFile() {
+  try {
+    var d = new ActiveXObject("UserAccounts.CommonDialog");
+    d.Filter = "All files|*.*";
+    if (d.ShowOpen()) { $("lockpath").value = d.FileName; }
+  } catch (e) { alert("The file window is not available here. Type or paste the full path instead."); }
+}
+function browseFolder() {
+  try {
+    var f = new ActiveXObject("Shell.Application").BrowseForFolder(0, "Choose the folder that is stuck", 0);
+    if (f) { $("lockpath").value = f.Self.Path; }
+  } catch (e) { alert("The folder window is not available here. Type or paste the full path instead."); }
+}
+function whoUses() {
+  if ($("lockpath")) { lockPath = String($("lockpath").value).replace(/^[\s"]+|[\s"]+$/g, ""); }
+  if (lockPath.length > 3) { lockPath = lockPath.replace(/\\+$/, ""); }
+  if (!/^[A-Za-z]:\\/.test(lockPath) || !(fso.FileExists(lockPath) || fso.FolderExists(lockPath))) { alert("That file or folder was not found. Use a full path, such as C:\\Games\\file.txt"); return; }
+  busy("Looking for programs that use it.", function () {
+    try { findLocks(); drawUnlock(true); status(locks.length + " found."); } catch (e) { drawUnlock(false); status("The search failed: " + e.message); }
+  });
+}
+function addLock(pid, name, why, handle) {
+  for (var i = 0; i < locks.length; i++) { if (locks[i].pid === pid && locks[i].handle === handle) { return; } }
+  locks.push({ pid: pid, name: name, why: why, handle: handle });
+}
+function findLocks() {
+  var isDir = fso.FolderExists(lockPath), want = lockPath.toLowerCase(), i, p, c, at, tool = handleTool(), a, m, q, base, got = {};
+  loadProcs();
+  locks = [];
+  if (tool) {
+    a = capture("\"" + tool + "\" -accepteula \"" + lockPath + "\"").split(/\r?\n/);
+    for (i = 0; i < a.length; i++) {
+      m = /^(.+?)\s+pid:\s*(\d+)\s+(?:type:\s*\S+\s+)?(?:.*?\s)?([0-9A-F]+):\s+([A-Za-z]:\\.*)$/i.exec(a[i]);
+      if (!m) { continue; }
+      q = m[4].toLowerCase().replace(/\s+$/, "");
+      if (q === want || q.indexOf(want + "\\") === 0) { addLock(Number(m[2]), m[1], "has it open: " + m[4], m[3]); got["p" + m[2]] = true; }
+    }
+  }
+  for (i = 0; i < procs.length; i++) {
+    p = procs[i]; q = p.path.toLowerCase(); c = p.cmd.toLowerCase(); at = c.indexOf(want);
+    if (got["p" + p.pid]) { continue; }
+    if (q === want || (isDir && q.indexOf(want + "\\") === 0)) { addLock(p.pid, p.name, "is running from it", ""); }
+    else if (at >= 0 && (c.charAt(at + want.length) === "" || /["\s\\]/.test(c.charAt(at + want.length)))) { addLock(p.pid, p.name, "was started with it", ""); }
+  }
+  base = fso.GetFileName(lockPath);
+  if (!isDir && /\.(dll|ocx|cpl|ax)$/i.test(base) && !/[%&^]/.test(base) && fso.FileExists(env("%SystemRoot%") + "\\system32\\tasklist.exe")) {
+    a = capture("tasklist /m \"" + base + "\" /fo csv /nh").split(/\r?\n/);
+    for (i = 0; i < a.length; i++) {
+      m = /^"([^"]+)","(\d+)"/.exec(a[i]);
+      if (m && !got["p" + m[2]]) { addLock(Number(m[2]), m[1], "has loaded a DLL with this name", ""); }
+    }
+  }
+}
+function release(i) {
+  var x = locks[i], tool = handleTool();
+  if (!guard() || !tool || !x.handle) { return; }
+  if (VITAL.test(x.name)) { return; }
+  if (!confirm("Force " + x.name + " to let go of this file?\n\nThe program will not expect it, so it may crash or lose data. Ending the program is safer.")) { return; }
+  capture("\"" + tool + "\" -accepteula -c " + x.handle + " -p " + x.pid + " -y");
+  logChange("Released a file held by " + x.name);
+  whoUses();
+}
+function moveLater() {
+  var key = "SYSTEM\\CurrentControlSet\\Control\\Session Manager", name = "PendingFileRenameOperations", low = lockPath.toLowerCase(), w = env("%SystemRoot%").toLowerCase(), pf = env("%ProgramFiles%").toLowerCase(), dir, to, d, r;
+  if (!guard()) { return; }
+  if (low.length <= 3 || low === pf || low === w || low.indexOf(w + "\\") === 0 || /^[a-z]:\\(documents and settings|system volume information|boot\.ini|ntldr|ntdetect\.com|pagefile\.sys|hiberfil\.sys)/.test(low) && low.split("\\").length < 4) {
+    alert("That belongs to Windows, so it is locked here."); return;
+  }
+  if (!confirm("Move this away at the next restart?\n\n" + lockPath)) { return; }
+  try {
+    r = regCall("GetMultiStringValue", "HKLM", key, name);
+    if (Number(r.ReturnValue) === 0 && r.sValue !== null) { throw new Error("Windows already has file changes waiting. Restart first, then try again."); }
+    dir = lockPath.substr(0, 3) + "XP Workshop Removed";
+    if (!fso.FolderExists(dir)) { fso.CreateFolder(dir); }
+    to = dir + "\\" + new Date().getTime() + "_" + fso.GetFileName(lockPath);
+    d = new ActiveXObject("Scripting.Dictionary");
+    d.add(0, "\\??\\" + lockPath);
+    d.add(1, "\\??\\" + to);
+    r = regCall("SetMultiStringValue", "HKLM", key, name, d.Items());
+    if (Number(r.ReturnValue) !== 0) { throw new Error("Windows refused, code " + r.ReturnValue); }
+    logChange("Set to move at restart: " + lockPath);
+    status("Done. It will be moved when you restart.");
+  } catch (e) { alert("That did not work: " + e.message); }
+}
+
+// ---------- startup ----------
+var starts = [];
+function firewallNote(cmd) { return /\\smc\.exe/i.test(cmd) ? "This is your Sygate firewall. Leave it on." : ""; }
+function loadStarts() {
+  var hives = ["HKLM", "HKCU"], i, j, key = CV + "Run", n, r, u, dirs, e, f, full;
+  starts = [];
+  for (i = 0; i < hives.length; i++) {
+    n = list(regCall("EnumValues", hives[i], key).sNames);
+    for (j = 0; j < n.length; j++) {
+      if (!n[j]) { continue; }
+      full = hives[i] + "\\" + key + "\\" + n[j];
+      r = regGet(full);
+      starts.push({ on: true, name: n[j], cmd: String(r.val), kind: "reg", key: full, who: i ? "you" : "everyone", fixed: !r.has || n[j].indexOf("\\") >= 0 || /[\t\r\n]/.test(r.val) });
+    }
+  }
+  dirs = [[shell.SpecialFolders("AllUsersStartup"), "everyone"], [shell.SpecialFolders("Startup"), "you"]];
+  for (i = 0; i < dirs.length; i++) {
+    if (!dirs[i][0] || !fso.FolderExists(dirs[i][0])) { continue; }
+    for (e = new Enumerator(fso.GetFolder(dirs[i][0]).Files); !e.atEnd(); e.moveNext()) {
+      f = e.item();
+      if (f.Name.toLowerCase() === "desktop.ini") { continue; }
+      starts.push({ on: true, name: f.Name.replace(/\.lnk$/i, ""), cmd: linkTarget(f.Path), kind: "file", key: f.Path, who: dirs[i][1], fixed: false });
+    }
+  }
+  u = undoLoad();
+  for (i = 0; i < u.length; i++) {
+    if (u[i].kind === "file" || (u[i].kind === "reg" && u[i].key.indexOf("\\CurrentVersion\\Run\\") > 0)) {
+      starts.push({ on: false, name: u[i].key.replace(/^.*\\/, "").replace(/\.lnk$/i, ""), cmd: u[i].kind === "file" ? linkTarget(u[i].val) : u[i].val, kind: u[i].kind, key: u[i].key, who: "", fixed: false });
+    }
+  }
+}
+function linkTarget(p) {
+  try { if (/\.lnk$/i.test(p)) { return shell.CreateShortcut(p).TargetPath || p; } } catch (e) { }
+  return p;
+}
+function cmdFile(cmd) {
+  var m = /^\s*"([^"]+)"/.exec(cmd) || /^\s*(.+?\.(?:exe|com|bat|cmd|scr))(?:\s|$)/i.exec(cmd);
+  return m ? env(m[1]) : "";
+}
+function showStarts() { busy("Listing startup programs.", drawStarts); }
+function drawStarts() {
+  var h = "<h2>Startup programs</h2><p>Switching one off stops it from starting with Windows. Nothing is deleted, and it stays listed here.</p>", i, s, f, w;
+  loadStarts();
+  for (i = 0; i < starts.length; i++) {
+    s = starts[i]; f = cmdFile(s.cmd); w = firewallNote(s.cmd);
+    h += "<div class='row' id='st" + i + "'>" + (s.fixed ? "" : "<button onclick='toggleStart(" + i + ")'>" + (s.on ? "Turn off" : "Turn on") + "</button> ") + "<span class='" + (s.on ? "ok'>ON" : "info'>OFF") + "</span> <b>" + esc(s.name) + "</b>" +
+      (f && fso.FileExists(f) ? " " + (maker(f) ? esc(maker(f)) : "<span class='warn'>Maker not named</span>") : f && f.indexOf("\\") > 0 ? " <span class='bad'>FILE MISSING</span>" : "") +
+      (s.who ? " <span class='dim'>(for " + s.who + ")</span>" : "") + "<div class='why'>" + esc(s.cmd) + (w ? "<br><b>" + w + "</b>" : "") + "</div></div>";
+  }
+  if (!starts.length) { h += "<p>Nothing starts from the usual places.</p>"; }
+  $("page").innerHTML = h + "<p>For the rarer hiding places, use Autoruns in Tools.</p>";
+  status("");
+}
+function toggleStart(i) {
+  var s = starts[i], errs, dir, to;
+  if (!guard()) { return; }
+  try {
+    if (s.on) {
+      if (firewallNote(s.cmd) && !confirm("This is your firewall. Without it, the laptop is less protected online. Turn it off anyway?")) { return; }
+      if (s.kind === "reg") {
+        errs = undoLoad();
+        if (undoFind(errs, s.key) >= 0) { errs.splice(undoFind(errs, s.key), 1); undoSave(errs); }
+        remember({ kind: "reg", key: s.key, type: /%/.test(s.cmd) ? "REG_EXPAND_SZ" : "REG_SZ", has: true, val: s.cmd });
+        shell.RegDelete(s.key);
+      } else {
+        dir = dataDir() + "\\StartupOff";
+        if (!fso.FolderExists(dir)) { fso.CreateFolder(dir); }
+        to = dir + "\\" + new Date().getTime() + "_" + fso.GetFileName(s.key);
+        fso.MoveFile(s.key, to);
+        remember({ kind: "file", key: s.key, type: "-", has: true, val: to });
+      }
+    } else {
+      errs = restoreKeys([s.key]);
+      if (errs.length) { throw new Error(errs.join("; ")); }
+    }
+    logChange((s.on ? "Startup off: " : "Startup on: ") + s.name);
+  } catch (e) { alert("That did not work: " + e.message); }
+  drawStarts();
+  status("Takes effect at the next restart.");
+}
+
+// ---------- services ----------
+var LOCKED = "|rpcss|dcomlaunch|plugplay|eventlog|samss|winmgmt|cryptsvc|protectedstorage|smcservice|";
+var SAFE = {
+  alerter: "Old network alerts. Not needed at home.", clipsrv: "Shares the clipboard over a network. Rarely used.", ersvc: "Sends error reports that nobody reads any more.",
+  cisvc: "Background search index. Search works without it.", messenger: "Old network pop-ups. Not MSN Messenger.", mnmsrvc: "NetMeeting desktop sharing.", netdde: "Old network data sharing.",
+  netddedsdm: "Goes with NetDDE.", remoteregistry: "Lets other PCs edit your registry.", rdsessmgr: "Remote Assistance.", tlntsvr: "Old, unencrypted remote access.", webclient: "Web folders in Explorer.",
+  remoteaccess: "Turns the PC into a network router.", scardsvr: "Smart cards only.", uploadmgr: "Old upload helper.", browser: "Lists other PCs for file sharing.", lanmanserver: "Shares files and printers with other PCs.",
+  tapisrv: "Dial-up modems and some VPNs. Dial-up needs it.", fastuserswitchingcompatibility: "Switching users without logging off.", ssdpsrv: "Finds network devices. Some online games use it."
+};
+var CARE = {
+  audiosrv: "Sound. Games go silent without it.", dhcp: "Gets your network address.", dnscache: "Speeds up looking up websites.", spooler: "Printing.", srservice: "System Restore, your safety net.", themes: "The XP look.",
+  wuauserv: "Automatic Updates.", bits: "Downloads for Windows Update.", sharedaccess: "The Windows firewall and connection sharing.", wzcsvc: "Wi-Fi. Without it you may lose wireless.", netman: "Network connections.",
+  lanmanworkstation: "Opens files on other PCs. Some logons need it.", schedule: "Scheduled tasks.", shellhwdetection: "Notices discs and USB sticks.", stisvc: "Scanners and cameras.", msiserver: "Installs programs. Leave on Manual.",
+  policyagent: "Network encryption, used by some VPNs.", w32time: "Keeps the clock right.", seclogon: "Run programs as another user."
+};
+var services = [], svcFilter = "safe", svcText = "";
+function showServices() { busy("Listing services.", function () { loadServices(); drawServices(); }); }
+function loadServices() {
+  var a = wmi("SELECT * FROM Win32_Service"), i, k;
+  services = [];
+  for (i = 0; i < a.length; i++) {
+    k = String(a[i].Name).toLowerCase();
+    services.push({ name: a[i].Name, title: String(a[i].DisplayName), about: SAFE[k] || CARE[k] || String(a[i].Description || "No description."), state: a[i].State, mode: a[i].StartMode, group: LOCKED.indexOf("|" + k + "|") >= 0 ? "locked" : SAFE[k] ? "safe" : "care" });
+  }
+  services.sort(function (x, y) { return x.title.toLowerCase() < y.title.toLowerCase() ? -1 : 1; });
+}
+function setSvcFilter(f) { svcFilter = f; drawServices(); }
+function drawServices() {
+  var h = "<h2>Services</h2><p>Helpers that run in the background. If you do not know one, leave it. Manual means it starts only when something asks for it.</p>Show: ", i, j, s, f = [["safe", "Usually safe to turn off"], ["running", "Running"], ["all", "All"]], modes = ["Auto", "Manual", "Disabled"];
+  for (i = 0; i < f.length; i++) { h += "<button onclick='setSvcFilter(\"" + f[i][0] + "\")'>" + on(svcFilter, f[i][0], f[i][1]) + "</button>"; }
+  for (i = 0; i < services.length; i++) {
+    s = services[i];
+    if ((svcFilter === "safe" && s.group !== "safe") || (svcFilter === "running" && s.state !== "Running")) { continue; }
+    h += "<div class='row' id='svc" + i + "'><span class='" + (s.state === "Running" ? "ok'>RUNNING" : "info'>STOPPED") + "</span> <b>" + esc(s.title) + "</b> <span class='dim'>" + esc(s.name) + "</span>" +
+      (s.group === "safe" ? " <span class='ok'>Usually safe to turn off</span>" : s.group === "locked" ? " <span class='bad'>Locked: needed</span>" : "") + "<div class='why'>" + esc(s.about) + "<br>";
+    if (s.group === "locked") { h += "Starts: " + esc(s.mode); }
+    else {
+      h += "Starts: ";
+      for (j = 0; j < modes.length; j++) { h += s.mode === modes[j] ? "<b>[ " + modes[j] + " ]</b> " : "<button onclick='setService(" + i + ",\"" + modes[j] + "\")'>" + modes[j] + "</button>"; }
+      h += s.state === "Running" ? "<button onclick='runService(" + i + ",false)'>Stop now</button>" : s.mode !== "Disabled" ? "<button onclick='runService(" + i + ",true)'>Start now</button>" : "";
+    }
+    h += "</div></div>";
+  }
+  $("page").innerHTML = h;
+  status("");
+}
+function needsMe(name) {
+  var out = [], a, i;
+  try {
+    a = wmi("ASSOCIATORS OF {Win32_Service.Name='" + name.replace(/'/g, "\\'") + "'} WHERE AssocClass=Win32_DependentService Role=Antecedent");
+    for (i = 0; i < a.length; i++) { if (a[i].StartMode !== "Disabled") { out.push(a[i].DisplayName); } }
+  } catch (e) { }
+  return out;
+}
+function setService(i, mode) {
+  var s = services[i], n;
+  if (!guard() || s.group === "locked") { return; }
+  if (mode === "Disabled") {
+    n = needsMe(s.name);
+    if ((n.length || s.group !== "safe") && !confirm("Disable " + s.title + "?\n\n" + s.about + (n.length ? "\n\nThese need it and will stop working too: " + n.join(", ") : ""))) { return; }
+  }
+  try {
+    remember({ kind: "svc", key: s.name, type: "-", has: true, val: s.mode });
+    svcMode(s.name, mode);
+    logChange("Service " + s.title + " set to " + mode);
+  } catch (e) { alert("That did not work: " + e.message); }
+  loadServices(); drawServices();
+  status("Saved. You can put it back in Undo.");
+}
+function runService(i, start) {
+  var s = services[i], x = svcGet(s.name), rc;
+  if (!guard() || s.group === "locked" || !x) { return; }
+  if (!start && s.group !== "safe" && !confirm("Stop " + s.title + " until the next restart?\n\n" + s.about)) { return; }
+  rc = start ? x.StartService() : x.StopService();
+  if (rc !== 0) { alert(rc === 3 ? "Other running services depend on it, so Windows did not stop it." : "Windows refused, code " + rc + "."); }
+  else { logChange((start ? "Started " : "Stopped ") + s.title); }
+  busy("Waiting for Windows.", function () { loadServices(); drawServices(); });
+}
+
+// ---------- save my setup ----------
+function setupPath() { return shell.SpecialFolders("Desktop") + "\\XP_Workshop_setup.txt"; }
+function saveSetup() {
+  var i, n = 0, f, st;
+  try {
+    f = fso.OpenTextFile(setupPath(), 2, true, -1);
+    f.WriteLine("XP Workshop setup 1");
+    for (i = 0; i < TWEAKS.length; i++) {
+      try { st = tweakState(TWEAKS[i]); } catch (e) { st = "off"; }
+      if (st === "on") { f.WriteLine(TWEAKS[i].n); n++; }
+    }
+    f.Close();
+    status(n + " tweaks saved to XP_Workshop_setup.txt on the Desktop. On another PC, put it on the Desktop and press Load my setup.");
+  } catch (e2) { alert("Could not save it: " + e2.message); }
+}
+function loadSetup() {
+  var f, x, n = 0;
+  if (!fso.FileExists(setupPath())) { alert("Put XP_Workshop_setup.txt on the Desktop first."); return; }
+  try {
+    f = fso.OpenTextFile(setupPath(), 1, false, -1);
+    if (f.AtEndOfStream || f.ReadLine() !== "XP Workshop setup 1") { f.Close(); alert("That is not a setup file from this tool."); return; }
+    x = {};
+    while (!f.AtEndOfStream) { x["t" + f.ReadLine()] = true; n++; }
+    f.Close();
+    $("page").innerHTML = "";
+    for (n = 0; n < TWEAKS.length; n++) { ticks["t" + TWEAKS[n].n] = !!x["t" + TWEAKS[n].n]; }
+    n = 0;
+    for (f in x) { n++; }
+    showTweaks();
+    status("Your saved setup has " + n + " tweaks. Any still to do are ticked. Check them, then press Apply.");
+  } catch (e) { alert("Could not read it: " + e.message); }
+}
+// Remembers ticks while you look at other screens.
+var ticks = {};
+function keepTicks() {
+  for (var i = 0; i < TWEAKS.length; i++) { if ($("t" + i)) { ticks["t" + TWEAKS[i].n] = $("t" + i).checked; } }
+}
+
+// ---------- search everything ----------
+var hits = [], typing = null, liveTime = 0;
+var SCREENS = [
+ ["Health", function () { showHealth(); }, "check problems disk memory drivers directx .net visual c++ missing files report firewall"],
+ ["What changed?", function () { showTimeline(); }, "timeline history installed programs drivers updates crash dates"],
+ ["Crashes", function () { showCrashes(); }, "blue screen bsod minidump driver stop code"],
+ ["Processes", function () { showProcs(); }, "task manager cpu memory end kill microsoft non-microsoft running"],
+ ["Unlock", function () { showUnlock(); }, "unlocker locked file folder in use delete handle release"],
+ ["Startup", function () { showStarts(); }, "autostart boot run programs start with windows"],
+ ["Services", function () { showServices(); }, "background disable manual auto"],
+ ["Tweaks", function () { showTweaks(); }, "settings registry save load my setup"],
+ ["Repair", function () { showRepair(); }, "fix chkdsk sfc winsock"],
+ ["Tools", function () { showTools(); }, "extras programs download"],
+ ["Undo", function () { showUndo(); }, "restore original put back revert"]
+];
+function screenFn(name) { for (var i = 0; i < SCREENS.length; i++) { if (SCREENS[i][0] === name) { return SCREENS[i][1]; } } return null; }
+function typed() {
+  var enter = window.event && window.event.keyCode === 13;
+  if (typing) { window.clearTimeout(typing); }
+  if (enter) { typing = null; search(true); } else { typing = window.setTimeout(function () { typing = null; search(false); }, 400); }
+}
+function clearSearch() {
+  if (typing) { window.clearTimeout(typing); typing = null; }
+  $("find").value = "";
+  lastQuery = "";
+  go(lastPage || showHealth);
+}
+var lastQuery = "";
+function search(openFirst) {
+  var q = String($("find").value).replace(/^\s+|\s+$/g, "").toLowerCase();
+  if (!q) { if (lastQuery) { clearSearch(); } return; }
+  if (q === lastQuery && !openFirst) { return; }
+  lastQuery = q;
+  if (timer) { window.clearInterval(timer); timer = null; }
+  keepTicks();
+  $("bar").innerHTML = "";
+  if (new Date().getTime() - liveTime > 60000) {
+    busy("Reading programs and services for the search.", function () {
+      part(loadServices); part(loadStarts); part(loadProcs);
+      liveTime = new Date().getTime();
+      runSearch(q, openFirst);
+    });
+  } else { turn++; runSearch(q, openFirst); }
+}
+function runSearch(q, openFirst) {
+  var words = q.split(/\s+/), i, x, u, h, last = "", limit = 100;
+  hits = [];
+  function test(screen, title, more, find) {
+    var a = String(title).toLowerCase(), b = a + " " + String(more).toLowerCase() + " " + screen.toLowerCase(), k, inTitle = true;
+    for (k = 0; k < words.length; k++) {
+      if (b.indexOf(words[k]) < 0) { return; }
+      if (a.indexOf(words[k]) < 0) { inTitle = false; }
+    }
+    hits.push({ screen: screen, title: title, more: more, find: find, best: inTitle ? 0 : 1, n: hits.length });
+  }
+  for (i = 0; i < SCREENS.length; i++) {
+    x = SCREENS[i];
+    if (matches(x[0] + " " + x[2], words)) { hits.push({ screen: x[0], title: "Open the " + x[0] + " screen", more: "", find: null, best: x[0].toLowerCase().indexOf(q) === 0 ? -1 : 2, n: hits.length }); }
+  }
+  for (i = 0; i < TWEAKS.length; i++) { test("Tweaks", TWEAKS[i].n, TWEAKS[i].d + " " + TWEAKS[i].g, idFinder("r" + i)); }
+  for (i = 0; i < REPAIRS.length; i++) { test("Repair", REPAIRS[i][0], REPAIRS[i][2], idFinder("rep" + i)); }
+  for (i = 0; i < TOOLS.length; i++) { test("Tools", TOOLS[i].n, TOOLS[i].d, idFinder("tool" + i)); }
+  for (i = 0; i < services.length; i++) { test("Services", services[i].title, services[i].name + ". " + services[i].about, itemFinder("services", "name", services[i].name, "svc")); }
+  for (i = 0; i < starts.length; i++) { test("Startup", starts[i].name, starts[i].cmd, itemFinder("starts", "key", starts[i].key, "st")); }
+  for (i = 0; i < procs.length; i++) { test("Processes", procs[i].name, procs[i].maker + " " + procs[i].path + " " + procs[i].services, idFinder("pr" + procs[i].pid)); }
+  for (i = 0; i < findings.length; i++) { test("Health", findings[i].title, findings[i].text, idFinder("hf" + i)); }
+  for (i = 0; i < timeline.length; i++) { test("What changed?", timeline[i].text, when(timeline[i].t, timeline[i].day) + " " + KINDS[timeline[i].kind][0], idFinder("tl" + i)); }
+  try { u = undoLoad(); } catch (e) { u = []; }
+  for (i = 0; i < u.length; i++) { test("Undo", u[i].key, "Was: " + (u[i].has ? u[i].val : "not set"), idFinder("un" + i)); }
+  hits.sort(function (a, b) { return a.best - b.best || a.n - b.n; });
+  if (openFirst && hits.length) { openHit(0); return; }
+  h = "<h2>Search results</h2>";
+  if (!hits.length) { h += "<p>Nothing found for <b>" + esc(q) + "</b>. Try a shorter or different word.</p>"; }
+  for (i = 0; i < hits.length && i < limit; i++) {
+    x = hits[i];
+    h += "<div class='row'><button onclick='openHit(" + i + ")'>Go to</button> <span class='info'>" + esc(x.screen) + "</span> <b>" + esc(x.title) + "</b>" + (x.more ? "<div class='why'>" + esc(String(x.more).substr(0, 200)) + "</div>" : "") + "</div>";
+  }
+  if (!findings.length || !timeline.length) { h += "<p class='dim'>Results from Health and What changed? appear here once you have run them.</p>"; }
+  $("page").innerHTML = h;
+  $("page").scrollTop = 0;
+  status(hits.length + " found" + (hits.length > limit ? ", showing the first " + limit : "") + ". Press Enter to go to the first one.");
+}
+function matches(text, words) {
+  text = text.toLowerCase();
+  for (var i = 0; i < words.length; i++) { if (text.indexOf(words[i]) < 0) { return false; } }
+  return true;
+}
+function idFinder(id) { return function () { return $(id); }; }
+function itemFinder(which, field, value, prefix) {
+  return function () {
+    var a = which === "starts" ? starts : services, i;
+    for (i = 0; i < a.length; i++) { if (a[i][field] === value) { return $(prefix + i); } }
+    return null;
+  };
+}
+function openHit(i) {
+  var x = hits[i], tries = 0, mine;
+  svcFilter = x.screen === "Services" ? "all" : svcFilter;
+  procFilter = x.screen === "Processes" ? "all" : procFilter;
+  timeFilter = x.screen === "What changed?" ? "all" : timeFilter;
+  lastQuery = "";
+  go(screenFn(x.screen));
+  if (x.screen === "What changed?" && x.find) { turn++; drawTimeline([]); }
+  if (!x.find) { return; }
+  mine = lastPage;
+  function look() {
+    var el = x.find(), p = $("page");
+    if (lastPage !== mine) { return; }
+    if (el) {
+      el.className = el.className + " hit";
+      p.scrollTop += el.getBoundingClientRect().top - p.getBoundingClientRect().top - 40;
+    } else if (++tries < 150) { window.setTimeout(look, 200); }
+    else { status("That item is no longer there. It may have closed or changed."); }
+  }
+  look();
+}
+
+// ---------- health check ----------
+function add(level, title, text) { findings.push({ level: level, title: title, text: text }); }
+function check(name, fn) {
+  try { fn(); } catch (e) { add("info", name, "Could not be checked on this PC (" + e.message + ")."); }
+}
+function gameDir() {
+  var w = env("%SystemRoot%");
+  return w + (fso.FolderExists(w + "\\SysWOW64") ? "\\SysWOW64\\" : "\\system32\\");
+}
+function runHealth() {
+  status("Checking. This can take a minute, and the window may freeze while it works.");
+  $("page").innerHTML = "Checking...";
+  window.setTimeout(doHealth, 100);
+}
+function doHealth() {
+  findings = [];
+  check("Windows", function () {
+    var o = wmi("SELECT * FROM Win32_OperatingSystem")[0], c = wmi("SELECT * FROM Win32_ComputerSystem")[0];
+    var is64 = String(o.Version).indexOf("5.2") === 0, sp = Number(o.ServicePackMajorVersion);
+    add("info", "PC", c.Manufacturer + " " + c.Model + ", " + o.Caption + ", " + (o.CSDVersion || "no service pack"));
+    if (isXP && sp < (is64 ? 2 : 3)) { add("warn", "Service pack", "Install Service Pack " + (is64 ? 2 : 3) + ". Many drivers and later games need it."); }
+    var mb = Math.round(o.TotalVisibleMemorySize / 1024), fr = Math.round(o.FreePhysicalMemory / 1024);
+    add(fr < 200 ? "warn" : "ok", "Memory", mb + " MB usable, " + fr + " MB free." +
+      (!is64 && mb > 2500 ? " 32-bit XP cannot use all of 4 GB, so a figure around 3 GB is normal." : ""));
+  });
+  check("Drives", function () {
+    var a = wmi("SELECT * FROM Win32_DiskDrive"), i;
+    for (i = 0; i < a.length; i++) {
+      add(a[i].Status === "OK" ? "ok" : "bad", "Drive", a[i].Model + ", status " + a[i].Status);
+    }
+  });
+  check("Drive failure warning", function () {
+    var a = wmi("SELECT * FROM MSStorageDriver_FailurePredictStatus", "wmi"), i, bad = false;
+    if (!a.length) { throw new Error("the drive did not share its status"); }
+    for (i = 0; i < a.length; i++) { if (a[i].PredictFailure) { bad = true; } }
+    add(bad ? "bad" : "ok", "Drive failure warning", bad ? "A drive predicts its own failure. Back up now." : "No drive predicts a failure.");
+  });
+  check("Partition alignment", function () {
+    var a = wmi("SELECT * FROM Win32_DiskPartition"), i, off = [];
+    for (i = 0; i < a.length; i++) { if (Number(a[i].StartingOffset) % 4096 !== 0) { off.push(a[i].Name); } }
+    if (off.length) {
+      add("warn", "Partition alignment", off.join("; ") + " does not line up with the SSD's blocks, which slows writing and adds wear. XP's own installer causes this. It is fixed with a partition tool, after a full backup.");
+    } else { add("ok", "Partition alignment", "Partitions line up properly."); }
+  });
+  check("Free space", function () {
+    var a = wmi("SELECT * FROM Win32_LogicalDisk WHERE DriveType=3"), i, p;
+    for (i = 0; i < a.length; i++) {
+      if (!Number(a[i].Size)) { continue; }
+      p = Math.round(100 * a[i].FreeSpace / a[i].Size);
+      add(p < 15 ? "warn" : "ok", "Free space", a[i].DeviceID + " has " + p + "% free." + (p < 15 ? " An SSD likes more room than that, especially on XP." : ""));
+    }
+  });
+  check("Devices", function () {
+    var a = wmi("SELECT * FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0"), i;
+    for (i = 0; i < a.length; i++) {
+      add("warn", "Device problem", (a[i].Name || a[i].DeviceID) + ": " +
+        (a[i].ConfigManagerErrorCode === 28 ? "no driver installed." : a[i].ConfigManagerErrorCode === 22 ? "switched off." : "error code " + a[i].ConfigManagerErrorCode + ".") +
+        " ID: " + a[i].DeviceID);
+    }
+    if (!a.length) { add("ok", "Devices", "Every device has a working driver."); }
+  });
+  check("System log", function () {
+    var since = stamp(new Date(new Date().getTime() - 14 * 86400000)) + "000000.000000+000";
+    var a = wmi("SELECT * FROM Win32_NTLogEvent WHERE Logfile='System' AND EventType=1 AND TimeWritten>='" + since + "'");
+    var seen = {}, order = [], i, k, e, m;
+    for (i = 0; i < a.length; i++) {
+      e = a[i]; k = String(e.SourceName).toLowerCase() + ":" + e.EventCode;
+      if (!seen[k]) { seen[k] = { n: 0, src: e.SourceName, code: e.EventCode, msg: e.Message || "" }; order.push(k); }
+      seen[k].n++;
+    }
+    for (i = 0; i < order.length; i++) {
+      e = seen[order[i]]; m = EVENTS[order[i]] || "";
+      if (order[i] === "system error:1003") {
+        k = /code\s+([0-9a-f]{8})/i.exec(e.msg);
+        if (k) { m += " Code " + k[1] + ". " + (STOPS[k[1].substr(6).toLowerCase()] || ""); }
+      }
+      add(/^(disk|atapi|ntfs|system error)/.test(order[i]) ? "bad" : "warn", e.src + " " + e.code + " (" + e.n + (e.n === 1 ? " time" : " times") + " in 14 days)",
+        m + " " + String(e.msg).replace(/\s+/g, " ").substr(0, 220));
+    }
+    if (!order.length) { add("ok", "System log", "No errors in the last 14 days."); }
+  });
+  check("Crash dumps", function () {
+    var p = env("%SystemRoot%") + "\\Minidump", n = fso.FolderExists(p) ? fso.GetFolder(p).Files.Count : 0;
+    add(n ? "warn" : "ok", "Crash dumps", n ? n + " saved in " + p + ". Open them with BlueScreenView to see the driver involved." : "None found.");
+  });
+  check("Firewall", function () {
+    var syg = wmi("SELECT * FROM Win32_Process WHERE Name='smc.exe'").length > 0;
+    var s = svcGet("SharedAccess"), v = regGet(FW + "EnableFirewall");
+    var win = !!s && s.State === "Running" && v.has && Number(v.val) === 1;
+    if (syg && win) { add("info", "Firewall", "Sygate and the Windows firewall both seem to be on. If connections misbehave, use only one."); }
+    else if (syg) { add("ok", "Firewall", "Sygate is running. The Windows firewall is off, which is fine."); }
+    else if (win) { add("ok", "Firewall", "The Windows firewall is on. Sygate was not found running."); }
+    else { add("bad", "Firewall", "Neither Sygate nor the Windows firewall seems to be running. Start one before going online. If you use a different firewall, check that it is on."); }
+  });
+  check("Account type", function () {
+    var adm = regGet("HKEY_USERS\\S-1-5-19\\Environment\\TEMP").has;
+    add("info", "Account type", adm ? "You are using an administrator account. A limited account is safer online, though some old games need an administrator." : "This looks like a limited account. Most tweaks and repairs need an administrator account.");
+  });
+  check("Game files: DirectX", function () {
+    var d = gameDir(), need = [], miss = [], i, v = regGet("HKLM\\SOFTWARE\\Microsoft\\DirectX\\Version");
+    if (!v.has || String(v.val) < "4.09.00.0904") { add("warn", "Game files: DirectX version", "DirectX 9.0c was not found. Most games of this era need it."); }
+    for (i = 24; i <= 43; i++) { need.push("d3dx9_" + i + ".dll"); }
+    need.push("d3dcompiler_43.dll", "xinput1_1.dll", "xinput1_2.dll", "xinput1_3.dll", "x3daudio1_7.dll", "xaudio2_7.dll");
+    for (i = 0; i < need.length; i++) { if (!fso.FileExists(d + need[i])) { miss.push(need[i]); } }
+    if (miss.length) { add("warn", "Game files: DirectX", miss.length + " of " + need.length + " extra files are missing: " + miss.join(", ") + ". Games may say a file cannot be found. Install the DirectX June 2010 redistributable, not single files from DLL websites."); }
+    else { add("ok", "Game files: DirectX", "The extra DirectX 9 files are all there."); }
+  });
+  check("Game files: Visual C++", function () {
+    var e, n, have = {}, miss = [], p = env("%SystemRoot%") + "\\WinSxS";
+    if (fso.FolderExists(p)) {
+      for (e = new Enumerator(fso.GetFolder(p).SubFolders); !e.atEnd(); e.moveNext()) {
+        n = String(e.item().Name).toLowerCase();
+        if (n.indexOf("x86_microsoft.vc80.crt_") === 0) { have.a = true; }
+        if (n.indexOf("x86_microsoft.vc90.crt_") === 0) { have.b = true; }
+      }
+    }
+    if (!have.a) { miss.push("2005"); }
+    if (!have.b) { miss.push("2008"); }
+    if (!fso.FileExists(gameDir() + "msvcr100.dll")) { miss.push("2010"); }
+    add(miss.length ? "info" : "ok", "Game files: Visual C++", miss.length ? "Not installed: " + miss.join(", ") + ". Only needed if a game or program asks for it. Use the 32-bit (x86) version." : "The 2005, 2008 and 2010 runtimes are installed.");
+  });
+  check("Game files: .NET", function () {
+    var k = "HKLM\\SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\", v = [["2.0", "v2.0.50727"], ["3.5", "v3.5"], ["4", "v4\\Full"]], on = [], off = [], i, x;
+    for (i = 0; i < v.length; i++) {
+      x = regGet(k + v[i][1] + "\\Install");
+      if (x.has && Number(x.val) === 1) { on.push(v[i][0]); } else { off.push(v[i][0]); }
+    }
+    add(off.length ? "info" : "ok", "Game files: .NET", "Installed: " + (on.join(", ") || "none") + "." + (off.length ? " Not installed: " + off.join(", ") + ". Only needed if a program asks for it. 3.5 SP1 includes 2.0." : ""));
+  });
+  check("Services", function () {
+    var a = wmi("SELECT * FROM Win32_Service WHERE StartMode='Auto' AND State<>'Running'"), i, s = [];
+    for (i = 0; i < a.length; i++) { s.push(a[i].DisplayName); }
+    if (s.length) { add("info", "Automatic services not running", s.join(", ") + ". Some stop by design."); }
+  });
+  check("Startup programs", function () {
+    var a = wmi("SELECT * FROM Win32_StartupCommand"), i, s = [];
+    for (i = 0; i < a.length; i++) { if (String(a[i].Name).toLowerCase() !== "desktop") { s.push(a[i].Name + " (" + a[i].Command + ")"); } }
+    add("info", "Startup programs", s.length ? s.join("; ") : "None.");
+  });
+  var fresh = 0;
+  try { fresh = markNew(); } catch (e) { }
+  showHealth();
+  status("Check finished. No Windows settings were changed." + (fresh ? " " + fresh + " new since the last check." : ""));
+}
+function markNew() {
+  var p = dataDir() + "\\lastcheck.txt", old = null, keys = [], i, k, f, n = 0;
+  if (fso.FileExists(p)) {
+    old = {}; f = fso.OpenTextFile(p, 1, false, -1);
+    while (!f.AtEndOfStream) { old["k" + f.ReadLine()] = true; }
+    f.Close();
+  }
+  for (i = 0; i < findings.length; i++) {
+    if (findings[i].level !== "bad" && findings[i].level !== "warn") { continue; }
+    k = findings[i].title.replace(/ \(\d+ times? in.*$/, "") + (findings[i].title === "Device problem" ? findings[i].text : "");
+    keys.push(k);
+    if (old && !old["k" + k]) { findings[i].fresh = true; n++; }
+  }
+  f = fso.OpenTextFile(p, 2, true, -1);
+  for (i = 0; i < keys.length; i++) { f.WriteLine(keys[i]); }
+  f.Close();
+  return n;
+}
+function showHealth() {
+  var h = "<h2>Health check</h2><button onclick='runHealth()'>Check this PC</button>", order = ["bad", "warn", "info", "ok"];
+  var label = { bad: "PROBLEM", warn: "LOOK AT", info: "INFO", ok: "GOOD" }, i, j, f;
+  if (findings.length) { h += "<button onclick='saveReport()'>Save report to Desktop</button>"; }
+  else { h += "<p>Reads your drives, drivers, memory, game files, crash records and startup items. It changes no settings, and marks anything new since your last check.</p>"; }
+  for (i = 0; i < order.length; i++) {
+    for (j = 0; j < findings.length; j++) {
+      f = findings[j];
+      if (f.level === order[i]) { h += "<div class='row' id='hf" + j + "'><span class='" + f.level + "'>" + label[f.level] + (f.fresh ? " - NEW" : "") + "</span> <b>" + esc(f.title) + "</b><br>" + esc(f.text) + "</div>"; }
+    }
+  }
+  $("page").innerHTML = h;
+}
+function saveReport() {
+  try {
+    var p = shell.SpecialFolders("Desktop") + "\\XP_Workshop_report.txt", f = fso.OpenTextFile(p, 2, true, -1), i;
+    f.WriteLine("XP Workshop " + VERSION + ", " + new Date());
+    for (i = 0; i < findings.length; i++) { f.WriteLine("[" + findings[i].level + (findings[i].fresh ? ", new" : "") + "] " + findings[i].title + ": " + findings[i].text); }
+    f.Close();
+    status("Saved as XP_Workshop_report.txt on the Desktop.");
+  } catch (e) { alert("Could not save the report: " + e.message); }
+}
+
+// ---------- tweaks ----------
+function tweakKeys(t) {
+  if (t.svc) { return t.svc; }
+  var k = [], i;
+  for (i = 0; i < t.reg.length; i++) { k.push(t.reg[i][0]); }
+  return k;
+}
+function tweakState(t) {
+  var i, r, s, found = false;
+  if (t.svc) {
+    for (i = 0; i < t.svc.length; i++) {
+      s = svcGet(t.svc[i]);
+      if (s) { found = true; if (s.StartMode !== "Disabled") { return "off"; } }
+    }
+    return found ? "on" : "missing";
+  }
+  for (i = 0; i < t.reg.length; i++) {
+    r = regGet(t.reg[i][0]);
+    if (!r.has || String(r.val) !== String(t.reg[i][2])) { return "off"; }
+  }
+  return "on";
+}
+function applyTweak(t) {
+  var i, r, s;
+  if (t.svc) {
+    for (i = 0; i < t.svc.length; i++) {
+      s = svcGet(t.svc[i]);
+      if (!s || s.StartMode === "Disabled") { continue; }
+      remember({ kind: "svc", key: t.svc[i], type: "-", has: true, val: s.StartMode });
+      svcMode(t.svc[i], "Disabled");
+    }
+  } else {
+    for (i = 0; i < t.reg.length; i++) {
+      r = regGet(t.reg[i][0]);
+      remember({ kind: "reg", key: t.reg[i][0], type: t.reg[i][1], has: r.has, val: r.val });
+      shell.RegWrite(t.reg[i][0], t.reg[i][2], t.reg[i][1]);
+    }
+  }
+  if (tweakState(t) !== "on") { throw new Error("the change did not stick"); }
+}
+function hasUndo(saved, t) {
+  var k = tweakKeys(t), i;
+  for (i = 0; i < k.length; i++) { if (undoFind(saved, k[i]) >= 0) { return true; } }
+  return false;
+}
+function showTweaks() {
+  keepTicks();
+  var h = "<h2>Tweaks</h2><p>Ticked ones are my suggestions for this laptop. Every change can be undone.</p>", g = "", i, t, st, saved = undoLoad();
+  for (i = 0; i < TWEAKS.length; i++) {
+    t = TWEAKS[i];
+    if (t.g !== g) { g = t.g; h += "<h2>" + g + "</h2>"; }
+    try { st = tweakState(t); } catch (e) { st = "missing"; }
+    h += "<div class='row' id='r" + i + "'>";
+    if (st === "off") { h += "<input type='checkbox' id='t" + i + "'" + ((ticks["t" + t.n] !== undefined ? ticks["t" + t.n] : t.rec) ? " checked" : "") + "> <label for='t" + i + "'><b>" + esc(t.n) + "</b></label>"; }
+    else { h += "<span class='" + (st === "on" ? "ok'>ON" : "info'>NOT ON THIS PC") + "</span> <b>" + esc(t.n) + "</b>"; }
+    if (st === "on" && hasUndo(saved, t)) { h += " <button onclick='undoOne(" + i + ")'>Undo</button>"; }
+    h += "<div class='why'>" + esc(t.d) + "</div></div>";
+  }
+  $("bar").innerHTML = "<button onclick='applyTicked()'>Apply ticked tweaks</button><button onclick='saveSetup()'>Save my setup</button><button onclick='loadSetup()'>Load my setup</button>";
+  $("page").innerHTML = h;
+  layout();
+}
+function makeBackup() {
+  if (backedUp) { return true; }
+  var ok = false, tag, dir;
+  try { ok = GetObject("winmgmts:\\\\.\\root\\default:SystemRestore").CreateRestorePoint("XP Workshop", 12, 100) === 0; } catch (e) { ok = false; }
+  try {
+    dir = dataDir(); tag = String(new Date().getTime());
+    shell.Run("reg export \"HKCU\\Control Panel\" \"" + dir + "\\ControlPanel_" + tag + ".reg\"", 0, true);
+    shell.Run("reg export HKLM\\SYSTEM\\CurrentControlSet\\Services \"" + dir + "\\Services_" + tag + ".reg\"", 0, true);
+  } catch (e2) { }
+  if (!ok) { ok = confirm("Windows could not make a restore point. System Restore may be switched off.\n\nThis tool still saves each original setting. Continue?"); }
+  backedUp = ok;
+  return ok;
+}
+function guard() {
+  if (!isXP) { alert("This only makes changes on Windows XP."); }
+  return isXP;
+}
+function applyTicked() {
+  var pick = [], i, errs = [], names = [];
+  if (!guard()) { return; }
+  for (i = 0; i < TWEAKS.length; i++) { if ($("t" + i) && $("t" + i).checked) { pick.push(TWEAKS[i]); names.push(TWEAKS[i].n); } }
+  if (!pick.length) { status("Nothing is ticked."); return; }
+  if (!confirm("Apply these " + pick.length + " tweaks? A restore point is made first.\n\n" + names.join("\n"))) { return; }
+  if (!makeBackup()) { status("Cancelled. Nothing was changed."); return; }
+  for (i = 0; i < pick.length; i++) {
+    try { applyTweak(pick[i]); logChange("Tweak on: " + pick[i].n); } catch (e) { errs.push(pick[i].n + ": " + e.message); }
+  }
+  showTweaks();
+  if (errs.length) { alert("These did not work:\n\n" + errs.join("\n")); }
+  status((pick.length - errs.length) + " of " + pick.length + " applied. Restart the laptop to finish.");
+}
+function undoOne(i) {
+  var errs = restoreKeys(tweakKeys(TWEAKS[i]));
+  ticks["t" + TWEAKS[i].n] = false;
+  if (!errs.length) { logChange("Tweak undone: " + TWEAKS[i].n); }
+  showTweaks();
+  status(errs.length ? "Could not undo: " + errs.join("; ") : "Put back. Restart to finish.");
+}
+
+// ---------- repair ----------
+var REPAIRS = [
+  ["Make a restore point now", "point", "Do this before installing a game, driver or patch."],
+  ["Look for disk errors", "readdisk", "Checks drive C without changing anything."],
+  ["Fix disk errors", "fixdisk", "Type Y when asked, then restart. The check runs before Windows loads. Back up first if the drive is failing."],
+  ["Repair Windows files", "sfc", "Only if something is broken. It can overwrite unofficial patches or One-Core-API, and may ask for a Service Pack 3 disc."],
+  ["Reset the network", "net", "For when the internet stops working. Erases fixed IP settings, so write those down first. Not covered by Undo."],
+  ["Delete old temporary files", "temp", "Only files in your own Temp folder, older than two days. Not covered by Undo."],
+  ["Open Event Viewer", "events", "The full Windows error records."],
+  ["Open Device Manager", "devices", "Look for yellow marks."],
+  ["Choose startup programs", "msconfig", "Untick what you do not want on the Startup tab."],
+  ["Open power settings", "power", "Sleep, screen and laptop battery options."],
+  ["Open System Restore", "restore", "Goes back to an earlier restore point."]
+];
+function showRepair() {
+  var h = "<h2>Repair</h2>", i;
+  for (i = 0; i < REPAIRS.length; i++) { h += "<div class='row' id='rep" + i + "'><button onclick='repair(\"" + REPAIRS[i][1] + "\")'>" + REPAIRS[i][0] + "</button><div class='why'>" + REPAIRS[i][2] + "</div></div>"; }
+  $("page").innerHTML = h;
+}
+function repair(what) {
+  var w = env("%SystemRoot%"), c = "%COMSPEC% /k ";
+  if (!guard()) { return; }
+  try {
+    if (what === "point") {
+      if (GetObject("winmgmts:\\\\.\\root\\default:SystemRestore").CreateRestorePoint("XP Workshop, by hand", 12, 100) !== 0) { throw new Error("System Restore may be switched off."); }
+      status("Restore point made.");
+    }
+    if (what === "readdisk") { shell.Run(c + "chkdsk C:", 1, false); }
+    if (what === "fixdisk") { shell.Run(c + "chkdsk C: /f", 1, false); }
+    if (what === "sfc" && confirm("Only use this if Windows is broken. It can replace files changed by unofficial patches or One-Core-API, and XP might then not start. Continue?")) { shell.Run(c + "sfc /scannow", 1, false); }
+    if (what === "net" && confirm("Reset the network settings? Fixed IP settings will be lost.")) {
+      if (makeBackup()) { shell.Run(c + "\"netsh int ip reset \"" + dataDir() + "\\ipreset.log\" & netsh winsock reset & ipconfig /flushdns & echo Restart the laptop to finish.\"", 1, false); }
+    }
+    if (what === "temp") { cleanTemp(); }
+    if (what === "events") { shell.Run("eventvwr.msc", 1, false); }
+    if (what === "devices") { shell.Run("devmgmt.msc", 1, false); }
+    if (what === "power") { shell.Run("control.exe powercfg.cpl", 1, false); }
+    if (what === "msconfig") { shell.Run("\"" + w + "\\pchealth\\helpctr\\binaries\\msconfig.exe\"", 1, false); }
+    if (what === "restore") { shell.Run("\"" + w + "\\system32\\restore\\rstrui.exe\"", 1, false); }
+  } catch (e) { alert("That did not work: " + e.message); }
+}
+function cleanTemp() {
+  var p = env("%TEMP%"), limit = new Date().getTime() - 2 * 86400000, n = 0, bytes = 0, e, f, size;
+  if (!/\\te?mp$/i.test(p) || !fso.FolderExists(p)) { alert("Your Temp folder is in an unusual place, so nothing was deleted."); return; }
+  if (!confirm("Delete files older than two days from\n" + p + "?")) { return; }
+  var list = [];
+  for (e = new Enumerator(fso.GetFolder(p).Files); !e.atEnd(); e.moveNext()) { list.push(e.item()); }
+  while (list.length) {
+    f = list.pop();
+    try {
+      if (new Date(f.DateLastModified).getTime() < limit) { size = f.Size; f.Delete(false); n++; bytes += size; }
+    } catch (x) { }
+  }
+  status("Deleted " + n + " files, " + Math.round(bytes / 1048576) + " MB. Files in use were left alone.");
+}
+
+// ---------- tools page ----------
+function toolsDir() {
+  var p = unescape(String(document.location.pathname)).replace(/\//g, "\\").replace(/^\\+([A-Za-z]:)/, "$1");
+  return p.substr(0, p.lastIndexOf("\\")) + "\\Tools";
+}
+function findTool(t) {
+  var dirs = [toolsDir()], i, j, e, p;
+  if (t.at) { p = env("%ProgramFiles%") + "\\" + t.at; if (fso.FileExists(p)) { return p; } }
+  if (!fso.FolderExists(dirs[0])) { return ""; }
+  for (e = new Enumerator(fso.GetFolder(dirs[0]).SubFolders); !e.atEnd(); e.moveNext()) { dirs.push(e.item().Path); }
+  for (i = 0; i < dirs.length; i++) {
+    for (j = 0; j < t.exe.length; j++) { p = dirs[i] + "\\" + t.exe[j]; if (fso.FileExists(p)) { return p; } }
+  }
+  return "";
+}
+function showTools() {
+  var h = "<h2>Tools</h2><p>Trusted extras that XP Workshop can start for you. Unzip portable ones into this folder, each in its own subfolder:<br><b>" + esc(toolsDir()) + "</b></p>" +
+    "<button onclick='openTools()'>Open Tools folder</button><button onclick='showTools()'>Look again</button>", i, t, p;
+  for (i = 0; i < TOOLS.length; i++) {
+    t = TOOLS[i];
+    try { p = findTool(t); } catch (e) { p = ""; }
+    h += "<div class='row' id='tool" + i + "'>" + (p && t.helper ? "<span class='ok'>READY</span> " : p ? "<button onclick='runTool(" + i + ")'>Start</button> <span class='ok'>READY</span> " : "<span class='info'>" + (t.info ? "FOR REFERENCE" : "NOT FOUND") + "</span> ") +
+      "<b>" + esc(t.n) + "</b><div class='why'>" + esc(t.d) + (p ? "" : "<br>Get it: " + esc(t.get)) + "</div></div>";
+  }
+  $("page").innerHTML = h;
+}
+function openTools() {
+  try {
+    if (!fso.FolderExists(toolsDir())) { fso.CreateFolder(toolsDir()); }
+    shell.Run("explorer.exe \"" + toolsDir() + "\"", 1, false);
+  } catch (e) { alert("Could not open the folder: " + e.message); }
+}
+function runTool(i) {
+  try {
+    var p = findTool(TOOLS[i]);
+    shell.CurrentDirectory = p.substr(0, p.lastIndexOf("\\"));
+    shell.Run("\"" + p + "\"", 1, false);
+  } catch (e) { alert("Could not start it: " + e.message); }
+}
+
+// ---------- undo page ----------
+function showUndo() {
+  var a = undoLoad(), h = "<h2>Undo</h2>", i;
+  if (!a.length) { h += "<p>Nothing to undo.</p>"; }
+  else {
+    h += "<p>Original settings saved before each change:</p><button onclick='undoAll()'>Put everything back</button>";
+    for (i = 0; i < a.length; i++) { h += "<div class='row' id='un" + i + "'>" + esc(a[i].key) + "<div class='why'>Was: " + (a[i].has ? esc(a[i].val) : "not set") + "</div></div>"; }
+  }
+  $("page").innerHTML = h;
+}
+function undoAll() {
+  if (!guard() || !confirm("Put back every setting this tool changed?")) { return; }
+  var errs = restoreKeys(null);
+  logChange("Put back all settings" + (errs.length ? ", with some errors" : ""));
+  showUndo();
+  status(errs.length ? "Some could not be put back: " + errs.join("; ") : "Everything is back. Restart to finish.");
+}
+
+function start() {
+  try { window.resizeTo(820, 620); } catch (e) { }
+  try { isXP = /^5\.[12]/.test(String(wmi("SELECT * FROM Win32_OperatingSystem")[0].Version)); } catch (e2) { }
+  go(showHealth);
+  status(isXP ? "Ready. Start with the health check." : "This is not Windows XP, so changes are switched off.");
+}
+</script>
+</head>
+<body onload="start()" onresize="layout()" scroll="no">
+<div id="top"><table width="100%" cellspacing="0" cellpadding="0"><tr><td id="title">XP Workshop</td><td id="seek" align="right" nowrap>Search everything: <input type="text" id="find" size="28" onkeyup="typed()"> <button onclick="clearSearch()">Clear</button></td></tr></table></div>
+<div id="tabs">
+<button onclick="go(showHealth)">Health</button>
+<button onclick="go(showTimeline)">What changed?</button>
+<button onclick="go(showCrashes)">Crashes</button>
+<button onclick="go(showProcs)">Processes</button>
+<button onclick="go(showUnlock)">Unlock</button>
+<button onclick="go(showStarts)">Startup</button>
+<button onclick="go(showServices)">Services</button>
+<button onclick="go(showTweaks)">Tweaks</button>
+<button onclick="go(showRepair)">Repair</button>
+<button onclick="go(showTools)">Tools</button>
+<button onclick="go(showUndo)">Undo</button>
+</div>
+<div id="bar"></div>
+<div id="status">&nbsp;</div>
+<div id="page"></div>
+</body>
+</html>
