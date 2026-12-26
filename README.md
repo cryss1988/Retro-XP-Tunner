@@ -30,6 +30,14 @@ There is nothing to install. The app is plain HTML and JScript, so you can read 
 
 The search box at the top covers the whole app.
 
+## Optional extras
+
+Extras are not included. Download them from their makers and unzip each one into its own subfolder of a folder called `Tools`, next to `XP_Workshop.hta`. The Tools screen then shows a Start button. For example:
+
+- [ShellExView](https://www.nirsoft.net/utils/shexview.html) by NirSoft, into `Tools\ShellExView`. Finds Explorer add-ons that cause slow right-clicks or crashes.
+
+The Tools screen lists the others and where to get them.
+
 ## Before you use it
 
 - Undo does not cover ended programs, released files, the network reset or deleted temporary files.

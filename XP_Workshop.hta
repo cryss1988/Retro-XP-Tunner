@@ -39,7 +39,7 @@ table { font-size: 12px; }
 </style>
 <script language="JScript">
 // XP Workshop. Plain JScript for Windows XP (Internet Explorer 6 or later).
-var VERSION = "2.5";
+var VERSION = "2.6";
 var shell = new ActiveXObject("WScript.Shell");
 var fso = new ActiveXObject("Scripting.FileSystemObject");
 var CV = "Software\\Microsoft\\Windows\\CurrentVersion\\";
@@ -246,6 +246,9 @@ var TOOLS = [
    d: "Shows which driver was involved in each blue screen.", get: "nirsoft.net" },
  { n: "Autoruns", exe: ["autoruns.exe"], at: "",
    d: "Shows everything that starts with Windows. Untick rather than delete.", get: "Microsoft Sysinternals. Use an older version made for XP." },
+ { n: "ShellExView", exe: ["shexview.exe"], at: "NirSoft\\ShellExView\\shexview.exe",
+   d: "Lists the add-ons that programs put into Explorer, such as right-click menu items. Good for slow right-clicks and Explorer crashes. Switch off non-Microsoft ones, one at a time. Undo here does not cover it, so switch them back on in ShellExView.",
+   get: "nirsoft.net/utils/shexview.html. Take the normal ZIP, not the x64 one, unless you have 64-bit XP." },
  { n: "Process Explorer", exe: ["procexp.exe"], at: "",
    d: "A far better Task Manager.", get: "Microsoft Sysinternals. Use an older version made for XP." },
  { n: "DOSBox-X", exe: ["dosbox-x.exe"], at: "DOSBox-X\\dosbox-x.exe",
